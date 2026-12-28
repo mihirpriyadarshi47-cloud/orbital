@@ -7,6 +7,11 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 3.0.4 · 2026-12-29
+
+1. Restored the 120fps Orbital cinematic boot animation on every fresh app launch (including warm background server starts) with a 0ms hardware pre-roll and zero static dot or frozen splash
+2. Fixed Cloud Chat photo loading by passing conversation_id in ReadFile requests, preserving cloud URI schemes, requesting FULL step verbosity with a full-stream fallback, and persisting phone-sent media previews across restarts
+
 ## 3.0.3 · 2026-12-29
 
 1. Overhauled Antigravity Cloud Chat streaming to use unbounded live feeds so responses and tool steps never truncate at step 160

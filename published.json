@@ -1,19 +1,17 @@
 {
-  "version_code": 183,
-  "version_name": "3.0.3",
+  "version_code": 184,
+  "version_name": "3.0.4",
   "changelog": [
-    "Overhauled Antigravity Cloud Chat streaming to use unbounded live feeds so responses and tool steps never truncate at step 160",
-    "Eliminated the 1-second cloud chat history ping-pong loop and protected live cloud status against stale local hub summary overwrites",
-    "Fixed cloud prompt sequencing, follow-up message idle detection, and out-of-order user input step reconciliation",
-    "Preserved local phone image attachments across slim PROD_UI echoes, added full-step cloud image loading, and hid redundant Image placeholder text bubbles"
+    "Restored the 120fps Orbital cinematic boot animation on every fresh app launch (including warm background server starts) with a 0ms hardware pre-roll and zero static dot or frozen splash",
+    "Fixed Cloud Chat photo loading by passing conversation_id in ReadFile requests, preserving cloud URI schemes, requesting FULL step verbosity with a full-stream fallback, and persisting phone-sent media previews across restarts"
   ],
   "min_supported_version_code": 2,
   "is_critical": false,
-  "published_at": "2026-12-28T19:47:19Z",
+  "published_at": "2026-12-28T23:49:59Z",
   "assets": {
-    "AntiGem-v3.0.3.apk": {
-      "size": 26537297,
-      "sha256": "bac782f71290981ab504d4b834ac64d2fcf7d83ffb9b4ef15c5aa866ce8ef3f6"
+    "AntiGem-v3.0.4.apk": {
+      "size": 26533623,
+      "sha256": "7bda64d4dfbefad146f360b185204b89de9c0d5c95417b950e9950afff38fa75"
     }
   },
   "beta": {
