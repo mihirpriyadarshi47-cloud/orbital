@@ -1,19 +1,19 @@
 {
-  "version_code": 182,
-  "version_name": "3.0.2",
+  "version_code": 183,
+  "version_name": "3.0.3",
   "changelog": [
-    "Fixed Antigravity cloud chat hangs and stale old-chat replay glitches with high-water step tracking, retriable cloud rehydration recovery, and a 35s silent-stream refresh watchdog",
-    "Fixed streaming scroll-lock race so upward flicks never snap back to the bottom",
-    "Replaced predefined random AI status phrases with a clean Antigravity-style pulsing 2x2 dot grid showing only live agent activity (Thinking, Run command, Reading/Editing file, Responding)",
-    "Upgraded launch splash to a pure native 0ms Android 12+ animated Orbital splash with smooth fade-out and zero blank screen, frozen dot, or double-splash"
+    "Overhauled Antigravity Cloud Chat streaming to use unbounded live feeds so responses and tool steps never truncate at step 160",
+    "Eliminated the 1-second cloud chat history ping-pong loop and protected live cloud status against stale local hub summary overwrites",
+    "Fixed cloud prompt sequencing, follow-up message idle detection, and out-of-order user input step reconciliation",
+    "Preserved local phone image attachments across slim PROD_UI echoes, added full-step cloud image loading, and hid redundant Image placeholder text bubbles"
   ],
   "min_supported_version_code": 2,
   "is_critical": false,
-  "published_at": "2026-12-28T15:03:18Z",
+  "published_at": "2026-12-28T19:47:19Z",
   "assets": {
-    "AntiGem-v3.0.2.apk": {
-      "size": 26527041,
-      "sha256": "418c0c32798b28eb84b23192badaf199bfb593ef642fd2b10d540caae33effa3"
+    "AntiGem-v3.0.3.apk": {
+      "size": 26537297,
+      "sha256": "bac782f71290981ab504d4b834ac64d2fcf7d83ffb9b4ef15c5aa866ce8ef3f6"
     }
   },
   "beta": {

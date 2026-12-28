@@ -7,6 +7,13 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 3.0.3 · 2026-12-29
+
+1. Overhauled Antigravity Cloud Chat streaming to use unbounded live feeds so responses and tool steps never truncate at step 160
+2. Eliminated the 1-second cloud chat history ping-pong loop and protected live cloud status against stale local hub summary overwrites
+3. Fixed cloud prompt sequencing, follow-up message idle detection, and out-of-order user input step reconciliation
+4. Preserved local phone image attachments across slim PROD_UI echoes, added full-step cloud image loading, and hid redundant Image placeholder text bubbles
+
 ## 3.0.2 · 2026-12-28
 
 1. Fixed Antigravity cloud chat hangs and stale old-chat replay glitches with high-water step tracking, retriable cloud rehydration recovery, and a 35s silent-stream refresh watchdog
@@ -26,7 +33,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 2. Configured in-app auto-updates directly from the Orbital GitHub release feed
 3. Includes all upstream v3 improvements: Codex subagents, context & prompt cache visibility, Termux mirror selector, enhanced Antigravity recovery, and full backup/restore relocation
 
-## 3.0.0-beta.8 (beta) · 2026-12-28
+## 3.0.0-beta.8 (beta) · 2026-12-29
 
 1. Expand a Codex chat in the sidebar to see its subagents. Open a subagent’s chat directly from the tool that started it
 2. Check Context and Prompt cache above the message box or beside the model. See how much context is in use, cache reads and writes, and estimated time remaining when available
@@ -138,7 +145,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 22. Plugins now refresh MCP schemas automatically after updates and show clearer errors when missing approval cancels an install or update
 23. Fixed a UI focus crash when removing focused views in lists, fixed sidebar lag when opening Settings, and fixed floating text selection and navigation pill positioning in right-to-left (Arabic) layouts
 
-## 3.0.0-alpha.2 (alpha) · 2026-12-28
+## 3.0.0-alpha.2 (alpha) · 2026-12-29
 
 1. Added more options to Settings. The update is still in progress.
 
