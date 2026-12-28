@@ -27,6 +27,8 @@ object HubMediaResolver {
     /** normalized source → `file://` uri of its cached copy (or of the phone file it already is). */
     private val resolvedFiles = ConcurrentHashMap<String, String>()
     private val downloadMutex = Mutex()
+    /** Currently active conversation ID so remote/cloud ReadFile requests can target its sandbox. */
+    @Volatile var activeConversationId: String = ""
 
     fun normalizeKey(uriOrPath: String): String = localPathOf(uriOrPath.trim())
 
@@ -328,7 +330,8 @@ object HubMediaResolver {
         context: Context,
         rawUri: String,
         agyHubClient: AgyHubClient = AgyHubClient(),
-        hubUrl: String = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
+        hubUrl: String = ai.antigem.data.preferences.AuthPreferences.currentHubUrl,
+        conversationId: String = activeConversationId
     ): String = withContext(Dispatchers.IO) {
         if (rawUri.isBlank()) return@withContext ""
         if (isBridgeFileUrl(rawUri)) {
@@ -344,13 +347,16 @@ object HubMediaResolver {
         }
 
         val key = normalizeKey(rawUri)
+        val hasCustomScheme = key.contains("://")
         liveUri(key)?.let { touch(it); return@withContext it }
 
-        val directFile = File(key)
-        if (directFile.exists() && directFile.canRead()) {
-            val localUri = android.net.Uri.fromFile(directFile).toString()
-            resolvedFiles[key] = localUri
-            return@withContext localUri
+        if (!hasCustomScheme) {
+            val directFile = File(key)
+            if (directFile.exists() && directFile.canRead()) {
+                val localUri = android.net.Uri.fromFile(directFile).toString()
+                resolvedFiles[key] = localUri
+                return@withContext localUri
+            }
         }
 
         downloadMutex.withLock {
@@ -358,14 +364,14 @@ object HubMediaResolver {
 
             // a file on the server / PC (Server mode, Connect to PC): the bridge reads it for every agent, while the AGY
             // hub may not run there at all (only Antigravity uses it)
-            if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+            if (!hasCustomScheme && ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                 viaBridge(context, key)?.let { return@withContext it }
             }
 
             try {
-                val formattedUri = "file://$key"
-                Log.d("ANTI_MEDIA", "HubMediaResolver: Fetching $formattedUri from AGY Hub ($hubUrl)")
-                val res = agyHubClient.readFileAsBase64(formattedUri, hubUrl)
+                val formattedUri = if (hasCustomScheme) key else "file://$key"
+                Log.d("ANTI_MEDIA", "HubMediaResolver: Fetching $formattedUri from AGY Hub ($hubUrl, conv=$conversationId)")
+                val res = agyHubClient.readFileAsBase64(formattedUri, hubUrl, conversationId)
                 res.onSuccess { base64Data ->
                     if (base64Data.isNotBlank()) {
                         val ext = key.substringAfterLast('.', "jpg").lowercase()
@@ -384,7 +390,7 @@ object HubMediaResolver {
                 Log.e("ANTI_MEDIA", "HubMediaResolver: Error resolving media $rawUri: ${e.message}")
             }
             // the hub could not read it (not running, or not Antigravity's file): the bridge may
-            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+            if (!hasCustomScheme && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                 viaBridge(context, key)?.let { return@withContext it }
             }
         }

@@ -326,6 +326,15 @@ abstract class TrajectoryProcessor(
         return false
     }
 
+    /** Pre-seeds persisted client attachment references without overwriting fresher in-memory entries. */
+    fun seedClientAttachments(entries: Map<String, List<ChatAttachment>>) {
+        entries.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotEmpty()) {
+                clientAttachmentCache.putIfAbsent(k, v)
+            }
+        }
+    }
+
     /** User-input steps whose PROD_UI copy omitted attachment bytes and need a one-step full fetch. */
     fun takeUserMediaStepsToLoad(): List<Int> =
         slimUserMediaSteps.filter { userMediaStepsAsked.add(it) }
@@ -338,19 +347,29 @@ abstract class TrajectoryProcessor(
         slimUserMediaSteps.remove(stepIndex)
         val fullStep = candidates.firstOrNull { candidate ->
             (candidate.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || candidate.user_input != null) &&
-                (candidate.user_input?.media?.any { it.inline_data.size > 0 || it.thumbnail.size > 0 || it.uri.startsWith("data:") } == true ||
-                    candidate.user_input?.images?.any { it.base64_data.isNotBlank() || it.uri.startsWith("data:") } == true)
+                (candidate.user_input?.media?.any { it.inline_data.size > 0 || it.thumbnail.size > 0 || it.uri.isNotBlank() } == true ||
+                    candidate.user_input?.images?.any { it.base64_data.isNotBlank() || it.uri.isNotBlank() } == true)
         } ?: return false
         val updated = userTurnOf(fullStep, stepIndex)
+        if (updated.attachments.any { hasLocalMediaData(it) || it.path.isNotBlank() }) {
+            confirmedUserAttachments[stepIndex] = updated.attachments
+        }
         val idx = completedTurns.indexOfFirst { it is ChatTurn.User && it.stepIndex == stepIndex }
-        if (idx < 0) return false
-        val existing = completedTurns[idx] as ChatTurn.User
-        completedTurns[idx] = updated.copy(
-            text = updated.text.ifBlank { existing.text },
-            createdAt = updated.createdAt ?: existing.createdAt,
-            clientMessageId = updated.clientMessageId ?: existing.clientMessageId
-        )
-        return true
+        if (idx >= 0) {
+            val existing = completedTurns[idx] as ChatTurn.User
+            completedTurns[idx] = updated.copy(
+                text = updated.text.ifBlank { existing.text },
+                createdAt = updated.createdAt ?: existing.createdAt,
+                clientMessageId = updated.clientMessageId ?: existing.clientMessageId
+            )
+            return true
+        }
+        if (activeStepsMap.containsKey(stepIndex)) {
+            val prev = activeStepsMap.put(stepIndex, fullStep)
+            if (prev != null) stepBlocksCache.remove(prev)
+            return true
+        }
+        return false
     }
 
     /** Checkpoint steps whose full data is still to be read (each is returned once). */

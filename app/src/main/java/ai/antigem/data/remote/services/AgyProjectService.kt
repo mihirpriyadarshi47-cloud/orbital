@@ -79,14 +79,15 @@ class AgyProjectService {
      */
     suspend fun readFileAsBase64(
         uri: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        conversationId: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
-        val formattedUri = if (uri.startsWith("file://") || uri.startsWith("http://") || uri.startsWith("https://")) {
-            uri
-        } else {
-            "file://$uri"
-        }
-        val req = ReadFileRequest(uri = formattedUri)
+        val formattedUri = if (uri.contains("://")) uri else "file://$uri"
+        val req = ReadFileRequest(
+            uri = formattedUri,
+            conversation_id = conversationId,
+            user_initiated = true
+        )
         AgyLanguageService.ReadFile().executeSafely(req).map { res ->
             res.content.base64()
         }

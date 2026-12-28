@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -42,9 +44,28 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-private object OrbitalBootState {
+object OrbitalBootController {
+    val isPlaying = MutableStateFlow(false)
+
     @Volatile
-    var hasPlayed: Boolean = false
+    var osPreRollMs: Long = 0L
+        private set
+
+    fun triggerForFreshLaunch() {
+        osPreRollMs = 0L
+        isPlaying.value = true
+    }
+
+    fun syncOsPreRoll(elapsedMs: Long) {
+        if (isPlaying.value && elapsedMs > 0L) {
+            osPreRollMs = elapsedMs.coerceIn(0L, 300L)
+        }
+    }
+
+    fun finish() {
+        isPlaying.value = false
+        osPreRollMs = 0L
+    }
 }
 
 private data class GravityThread(
@@ -96,21 +117,22 @@ private fun easeOutBack(t: Float, s: Float = 1.15f): Float {
  */
 @Composable
 fun OrbitalBootOverlay() {
-    var visible by remember { mutableStateOf(!OrbitalBootState.hasPlayed) }
+    val visible by OrbitalBootController.isPlaying.collectAsState()
     if (!visible) return
 
-    var elapsedMs by remember { mutableLongStateOf(0L) }
+    var elapsedMs by remember { mutableLongStateOf(OrbitalBootController.osPreRollMs) }
     var skipping by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        OrbitalBootState.hasPlayed = true
+        val baseOffsetMs = OrbitalBootController.osPreRollMs
         val startNanos = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            val ms = (now - startNanos) / 1_000_000L
+            val syncedOffset = maxOf(baseOffsetMs, OrbitalBootController.osPreRollMs)
+            val ms = syncedOffset + (now - startNanos) / 1_000_000L
             elapsedMs = ms
             if (ms >= 2080L || skipping) {
-                visible = false
+                OrbitalBootController.finish()
                 break
             }
         }

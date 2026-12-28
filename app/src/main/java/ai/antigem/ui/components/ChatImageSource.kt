@@ -21,9 +21,14 @@ import kotlinx.coroutines.withContext
 
 /** Null while fetching, empty on failure. Never key Coil's cache by a data URI or retain decoded bytes in Compose. */
 @Composable
-internal fun chatImageSource(raw: String, base64: String? = null, mime: String? = null): String? {
+internal fun chatImageSource(
+    raw: String,
+    base64: String? = null,
+    mime: String? = null,
+    conversationId: String = HubMediaResolver.activeConversationId
+): String? {
     val context = LocalContext.current
-    var uri by remember(raw, base64, mime) {
+    var uri by remember(raw, base64, mime, conversationId) {
         val immediate = when {
             raw.isBlank() || raw.startsWith("data:") || !base64.isNullOrBlank() -> null
             HubMediaResolver.isLocalOrCached(context, raw) -> HubMediaResolver.getResolvedUriSync(context, raw)
@@ -31,14 +36,14 @@ internal fun chatImageSource(raw: String, base64: String? = null, mime: String? 
         }
         mutableStateOf(immediate)
     }
-    if (uri == null) LaunchedEffect(raw, base64, mime) {
+    if (uri == null) LaunchedEffect(raw, base64, mime, conversationId) {
         uri = withContext(Dispatchers.IO) {
             when {
                 raw.startsWith("data:") -> InlineMediaStore.storedDataUri(raw)
                 !base64.isNullOrBlank() -> InlineMediaStore.fileFor(base64, mime)?.let { "file://$it" }
                     ?: "data:${mime ?: "image/*"};base64,$base64"
                 raw.isBlank() -> ""
-                else -> HubMediaResolver.resolveMediaUri(context, raw)
+                else -> HubMediaResolver.resolveMediaUri(context, raw, conversationId = conversationId)
             }
         }
     }

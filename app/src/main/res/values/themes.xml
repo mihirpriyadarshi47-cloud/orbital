@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Base application theme: pure native 0ms Android 12+ Orbital splash animation (no blank flash, no double splash) -->
+    <!-- Base application theme: 0ms hardware Act-1 pre-roll seamlessly handing off to 120fps OrbitalBootOverlay -->
     <style name="Theme.Gemini" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_prism_animated</item>
-        <item name="android:windowSplashScreenAnimationDuration">850</item>
-        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_wordmark</item>
+        <item name="android:windowSplashScreenAnimationDuration">380</item>
         <item name="android:statusBarColor">@color/splash_bg</item>
         <item name="android:windowLightStatusBar">@bool/splash_light_bars</item>
     </style>

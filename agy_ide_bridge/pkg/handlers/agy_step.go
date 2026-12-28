@@ -69,6 +69,9 @@ func (h *Handler) AgyStepHandler(w http.ResponseWriter, r *http.Request) {
 	body := agyStepsRequest(cascade, index)
 	if memory {
 		body = append(body, 4<<3, 2) // trajectory_verbosity = PROD_UI
+	} else {
+		// Request FULL verbosity explicitly so cloud/hub proxies don't strip media bytes or diffs.
+		body = append(body, 3<<3, 3, 4<<3, 3) // verbosity = FULL, trajectory_verbosity = FULL
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
 		"http://127.0.0.1:"+h.HubManager.HubPort+agyStepsMethod, bytes.NewReader(body))

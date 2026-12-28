@@ -1,12 +1,10 @@
 {
-  "version_code": 183,
-  "version_name": "3.0.3",
+  "version_code": 184,
+  "version_name": "3.0.4",
   "min_supported_version_code": 2,
   "changelog": [
-    "Overhauled Antigravity Cloud Chat streaming to use unbounded live feeds so responses and tool steps never truncate at step 160",
-    "Eliminated the 1-second cloud chat history ping-pong loop and protected live cloud status against stale local hub summary overwrites",
-    "Fixed cloud prompt sequencing, follow-up message idle detection, and out-of-order user input step reconciliation",
-    "Preserved local phone image attachments across slim PROD_UI echoes, added full-step cloud image loading, and hid redundant Image placeholder text bubbles"
+    "Restored the 120fps Orbital cinematic boot animation on every fresh app launch (including warm background server starts) with a 0ms hardware pre-roll and zero static dot or frozen splash",
+    "Fixed Cloud Chat photo loading by passing conversation_id in ReadFile requests, preserving cloud URI schemes, requesting FULL step verbosity with a full-stream fallback, and persisting phone-sent media previews across restarts"
   ],
   "is_critical": false,
   "beta": {

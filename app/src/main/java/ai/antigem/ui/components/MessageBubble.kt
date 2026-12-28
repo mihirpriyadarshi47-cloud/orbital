@@ -1065,8 +1065,7 @@ internal fun attachmentRawUri(attachment: ai.antigem.domain.model.ChatAttachment
     return when {
         !localUri.isNullOrBlank() -> localUri
         !url.isNullOrBlank() -> ai.antigem.data.preferences.AuthPreferences.rebaseBridgeUrl(url)
-        path.startsWith("data:image/") || path.startsWith("http://") || path.startsWith("https://") || path.startsWith("content://") -> path
-        path.startsWith("file://") -> path
+        path.contains("://") || path.startsWith("data:image/") -> path
         path.isNotBlank() -> "file://$path"
         includeData && !attachment.base64.isNullOrBlank() -> "data:${attachment.mimeType ?: "image/jpeg"};base64,${attachment.base64}"
         else -> ""

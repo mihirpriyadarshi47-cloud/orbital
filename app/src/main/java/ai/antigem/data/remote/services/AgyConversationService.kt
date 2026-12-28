@@ -9,6 +9,7 @@ import ai.antigem.data.remote.AgyHubClient.SummariesUpdate
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -247,19 +248,44 @@ class AgyConversationService {
      * that matches the step it has. Empty when it can't be read. Only these two are kept: the rest of the reply is
      * dropped here, on the IO thread.
      */
-    suspend fun getFullStepCandidates(cascadeId: String, stepIndex: Int): List<exa.language_server_pb.Step> =
+    suspend fun getFullStepCandidates(cascadeId: String, stepIndex: Int, isCloud: Boolean = false): List<exa.language_server_pb.Step> =
         withContext(Dispatchers.IO) {
             // the bridge runs next to the hub: it reads the steps there and sends only these (one step to download
             // instead of the rest of the chat). An older bridge, or none: read from the hub as below.
-            bridgeStepCandidates(cascadeId, stepIndex)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+            if (!isCloud) {
+                bridgeStepCandidates(cascadeId, stepIndex)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+            }
             val req = GetCascadeTrajectoryStepsRequest(
                 cascade_id = cascadeId,
                 step_offset = stepIndex,
-                trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
+                verbosity = exa.language_server_pb.LanguageServer_ClientTrajectoryVerbosity.LANGUAGESERVER_CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_FULL,
+                trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_FULL
             )
             val steps = AgyLanguageService.GetCascadeTrajectorySteps().executeSafely(req).getOrNull()?.steps
                 ?: return@withContext emptyList()
             listOfNotNull(steps.firstOrNull(), steps.getOrNull(stepIndex)?.takeIf { stepIndex > 0 })
+        }
+
+    /**
+     * One-shot FULL-verbosity state stream slice for a single step when Cloud proxies return stripped
+     * media bytes from GetCascadeTrajectorySteps.
+     */
+    suspend fun getStepViaFullStream(cascadeId: String, stepIndex: Int): List<Step> =
+        withContext(Dispatchers.IO) {
+            val frame = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                AgyChatService.instance.streamAgentStateUpdates(
+                    cascadeId = cascadeId,
+                    stepsPage = exa.language_server_pb.Slice(stepIndex, stepIndex + 1),
+                    verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_FULL
+                ).firstOrNull { !it.update?.main_trajectory_update?.steps_update?.steps.isNullOrEmpty() }
+                    ?.update?.main_trajectory_update?.steps_update
+            } ?: return@withContext emptyList()
+            val pos = frame.indices.indexOf(stepIndex)
+            when {
+                pos >= 0 && pos < frame.steps.size -> listOf(frame.steps[pos])
+                frame.steps.size == 1 -> listOf(frame.steps.first())
+                else -> listOfNotNull(frame.steps.firstOrNull(), frame.steps.getOrNull(stepIndex)?.takeIf { stepIndex > 0 })
+            }
         }
 
     /**

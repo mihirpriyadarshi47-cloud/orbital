@@ -221,21 +221,20 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val isFreshLaunch = savedInstanceState == null &&
+            (intent?.action == null || intent?.action == Intent.ACTION_MAIN)
+        if (isFreshLaunch) {
+            ai.antigem.ui.components.OrbitalBootController.triggerForFreshLaunch()
+        }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashView ->
-                // Let the native 0ms Orbital splash animation finish cleanly, then dissolve smoothly into the app
-                val remaining = (splashView.iconAnimationDuration?.toMillis() ?: 800L) -
-                    (java.time.Instant.now().toEpochMilli() - (splashView.iconAnimationStart?.toEpochMilli() ?: 0L))
-                val holdMs = remaining.coerceIn(0L, 650L)
-                splashView.animate()
-                    .alpha(0f)
-                    .scaleX(1.04f)
-                    .scaleY(1.04f)
-                    .setStartDelay(holdMs)
-                    .setDuration(220L)
-                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
-                    .withEndAction { splashView.remove() }
-                    .start()
+                val startMs = splashView.iconAnimationStart?.toEpochMilli() ?: 0L
+                if (startMs > 0L) {
+                    val elapsed = (System.currentTimeMillis() - startMs).coerceIn(0L, 300L)
+                    ai.antigem.ui.components.OrbitalBootController.syncOsPreRoll(elapsed)
+                }
+                // Remove immediately on frame 1 so 120fps OrbitalBootOverlay continues seamlessly without static freeze
+                splashView.remove()
             }
         }
         super.onCreate(savedInstanceState)
@@ -485,9 +484,10 @@ class MainActivity : ComponentActivity() {
                     AppViewMode.CHAT, AppViewMode.BROWSER, AppViewMode.FILES, AppViewMode.NOTES,
                     AppViewMode.PRIVATE_SPACE, null -> scheme.material.surface
                 }
+                val bootOverlayPlaying by ai.antigem.ui.components.OrbitalBootController.isPlaying.collectAsState()
                 val barBackground = if (bottomNavigation.enabled) pageSurface else AppColors.background
                 val terminal = mode == AppViewMode.TERMINAL
-                val lightStatus = if (terminal) ThemeTerminal.isLight else !useDarkTheme
+                val lightStatus = if (bootOverlayPlaying) false else if (terminal) ThemeTerminal.isLight else !useDarkTheme
                 // Apply after GeminiTheme so a theme refresh cannot repaint the system
                 // gesture strip with the chat color while an editor palette is active.
                 SideEffect {
@@ -495,9 +495,13 @@ class MainActivity : ComponentActivity() {
                     if (window != null && !view.isInEditMode) {
                         val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
                         window.statusBarColor = android.graphics.Color.TRANSPARENT
-                        window.navigationBarColor = if (terminal) android.graphics.Color.TRANSPARENT else barBackground.toArgb()
+                        window.navigationBarColor = when {
+                            bootOverlayPlaying -> android.graphics.Color.parseColor("#04060A")
+                            terminal -> android.graphics.Color.TRANSPARENT
+                            else -> barBackground.toArgb()
+                        }
                         controller.isAppearanceLightStatusBars = lightStatus
-                        controller.isAppearanceLightNavigationBars = if (terminal) lightStatus else barBackground.luminance() > .18f
+                        controller.isAppearanceLightNavigationBars = if (bootOverlayPlaying) false else if (terminal) lightStatus else barBackground.luminance() > .18f
                     }
                 }
                 Surface(
@@ -1261,7 +1265,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 // answered now (their saved flag follows a moment later)
                                 var answeredNotices by remember { mutableStateOf(emptySet<String>()) }
-                                val otherDialogOpen = showNetworkInspectorDialog || showSwitcherToolsInstall ||
+                                val otherDialogOpen = bootOverlayPlaying || showNetworkInspectorDialog || showSwitcherToolsInstall ||
                                     incomingFiles != null || updateView == UpdateView.EXPANDED
                                 val dueNotice: String? = when {
                                     !appUpdateCheckDone -> null
@@ -1365,6 +1369,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     ai.antigem.ui.vscreen.VScreenOverlay()
+                    ai.antigem.ui.components.OrbitalBootOverlay()
                 }
             }
             }

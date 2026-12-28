@@ -342,6 +342,7 @@ class AgyChatBackend(
         if (engineLock.tryLock()) {
             try {
                 trajectoryEngine.reset(id, force = true)
+                trajectoryEngine.seedClientAttachments(restoreSentCloudMedia())
             } finally {
                 engineLock.unlock()
             }
@@ -352,6 +353,7 @@ class AgyChatBackend(
             engineLock.withLock {
                 if (generation == attachGen && isSelectedChat(id) && trajectoryEngine.conversationId != id) {
                     trajectoryEngine.reset(id, force = true)
+                    trajectoryEngine.seedClientAttachments(restoreSentCloudMedia())
                 }
             }
         }
@@ -379,17 +381,130 @@ class AgyChatBackend(
         }
     }
 
+    private fun sentCloudMediaPrefs() =
+        application.getSharedPreferences("orbital_sent_media", android.content.Context.MODE_PRIVATE)
+
+    /** Persists local cached file references for sent image/audio attachments across app restarts. */
+    private fun rememberSentCloudMedia(clientMessageId: String, attachments: List<ai.antigem.domain.model.ChatAttachment>) {
+        if (clientMessageId.isBlank()) return
+        val kept = attachments.filter { att ->
+            (att.isImage || att.isAudio) && run {
+                val u = att.localUri?.takeIf { it.isNotBlank() } ?: att.path
+                val f = when {
+                    u.startsWith("file://") -> java.io.File(u.removePrefix("file://"))
+                    u.startsWith("/") -> java.io.File(u)
+                    else -> null
+                }
+                f != null && f.isFile && f.length() > 0L
+            }
+        }
+        if (kept.isEmpty()) return
+        runCatching {
+            val sp = sentCloudMediaPrefs()
+            val root = runCatching { org.json.JSONObject(sp.getString("entries", null) ?: "{}") }.getOrDefault(org.json.JSONObject())
+            val arr = org.json.JSONArray()
+            kept.forEach { att ->
+                arr.put(
+                    org.json.JSONObject().apply {
+                        put("id", att.id)
+                        put("name", att.name)
+                        put("path", att.path)
+                        put("localUri", att.localUri ?: "")
+                        put("mimeType", att.mimeType ?: "")
+                        put("isImage", att.isImage)
+                        put("isAudio", att.isAudio)
+                        put("size", att.size)
+                        put("durationSeconds", att.durationSeconds)
+                    }
+                )
+            }
+            root.remove(clientMessageId)
+            root.put(clientMessageId, arr)
+            val keys = root.keys().asSequence().toList()
+            if (keys.size > 120) {
+                keys.take(keys.size - 120).forEach { root.remove(it) }
+            }
+            sp.edit().putString("entries", root.toString()).apply()
+        }
+    }
+
+    /** Restores persisted sent image/audio attachments whose local cached files still exist. */
+    private fun restoreSentCloudMedia(): Map<String, List<ai.antigem.domain.model.ChatAttachment>> {
+        val raw = runCatching { sentCloudMediaPrefs().getString("entries", null) }.getOrNull() ?: return emptyMap()
+        return runCatching {
+            val root = org.json.JSONObject(raw)
+            val out = LinkedHashMap<String, List<ai.antigem.domain.model.ChatAttachment>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val msgId = keys.next()
+                val arr = root.optJSONArray(msgId) ?: continue
+                val list = mutableListOf<ai.antigem.domain.model.ChatAttachment>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val localUri = o.optString("localUri").takeIf { it.isNotBlank() }
+                    val path = o.optString("path")
+                    val candidate = localUri ?: path
+                    val exists = when {
+                        candidate.startsWith("file://") -> java.io.File(candidate.removePrefix("file://")).let { it.isFile && it.length() > 0L }
+                        candidate.startsWith("/") -> java.io.File(candidate).let { it.isFile && it.length() > 0L }
+                        else -> false
+                    }
+                    if (!exists) continue
+                    list.add(
+                        ai.antigem.domain.model.ChatAttachment(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            path = path,
+                            isImage = o.optBoolean("isImage"),
+                            isAudio = o.optBoolean("isAudio"),
+                            durationSeconds = o.optInt("durationSeconds"),
+                            mimeType = o.optString("mimeType").takeIf { it.isNotBlank() },
+                            localUri = localUri,
+                            size = o.optLong("size")
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) out[msgId] = list
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun candidatesHaveUsableMedia(candidates: List<exa.language_server_pb.Step>): Boolean =
+        candidates.any { candidate ->
+            val ui = candidate.user_input ?: return@any false
+            ui.media.any { it.inline_data.size > 0 || it.thumbnail.size > 0 || it.uri.isNotBlank() } ||
+                ui.images.any { it.base64_data.isNotBlank() || it.uri.isNotBlank() }
+        }
+
     /** Fetches full user-input steps whose PROD_UI copy stripped inline image/audio bytes (common on Cloud chats). */
     private fun loadUserMediaDetails(conversationId: String, stepIndices: List<Int>) {
         backendScope.launch(Dispatchers.IO) {
+            val isCloud = isCloudConversation(conversationId)
             for (index in stepIndices) {
                 if (activeStreamConversationId != conversationId) return@launch
-                val candidates = ai.antigem.data.remote.services.AgyConversationService.instance.getFullStepCandidates(conversationId, index)
+                var candidates = ai.antigem.data.remote.services.AgyConversationService.instance.getFullStepCandidates(conversationId, index, isCloud = isCloud)
+                if (isCloud && !candidatesHaveUsableMedia(candidates)) {
+                    val streamFallback = ai.antigem.data.remote.services.AgyConversationService.instance.getStepViaFullStream(conversationId, index)
+                    if (streamFallback.isNotEmpty()) {
+                        candidates = streamFallback
+                    }
+                }
                 if (candidates.isEmpty()) {
                     trajectoryEngine.forgetUserMediaStepAsk(index)
                     continue
                 }
+                if (!candidatesHaveUsableMedia(candidates)) {
+                    val mediaSummary = candidates.firstNotNullOfOrNull { it.user_input }?.let { ui ->
+                        val m = ui.media.firstOrNull()
+                        "mediaCount=${ui.media.size} imgCount=${ui.images.size} mime=${m?.mime_type} uri=${m?.uri} blobId=${m?.blobref?.blob_id} mediaId=${m?.media_id} displayName=${m?.display_name}"
+                    } ?: "no user_input"
+                    Log.i("ANTI_MEDIA", "User media step $index still lacks usable media (cloud=$isCloud): $mediaSummary")
+                }
                 applyToEngine(conversationId) { trajectoryEngine.applyUserStepDetails(index, candidates) }
+                if (isCloud && _messages.value.isNotEmpty()) {
+                    prefetchChatImages(conversationId, _messages.value, AuthPreferences.currentHubUrl)
+                }
             }
         }
     }
@@ -1607,6 +1722,7 @@ class AgyChatBackend(
         )
         if (draft == null) store.newChatDraftId.value = newConv.id
         if (newConv.isCloud) knownCloudCascadeIds.add(newConv.id)
+        ai.antigem.data.remote.HubMediaResolver.activeConversationId = newConv.id
         _currentConversation.value = newConv
         resetEngineNow(newConv.id)
         ai.antigem.ui.components.ToolCallExpansionCache.setChat(newConv.id)
@@ -1635,6 +1751,7 @@ class AgyChatBackend(
 
         leaveStream()
         activeStreamConversationId = id
+        ai.antigem.data.remote.HubMediaResolver.activeConversationId = id
         currentAssistantMsgId = null
         currentTurnStartStep = 0
         totalStepsCount = 0
@@ -1762,6 +1879,7 @@ class AgyChatBackend(
         if (readFailed.value && _messages.value.isNotEmpty()) recovery.retry()
         _readFailed.value = false
         activeStreamConversationId = conversationId
+        ai.antigem.data.remote.HubMediaResolver.activeConversationId = conversationId
         liveCommands.select(conversationId)
         currentTurnStartStep = 0
         totalStepsCount = 0
@@ -1789,6 +1907,7 @@ class AgyChatBackend(
                     (_messages.value.isEmpty() && !trajectoryEngine.hasLiveTranscript())
                 ) {
                     trajectoryEngine.reset(conversationId, force = openingSavedChat && !hasPendingSend(conversationId))
+                    trajectoryEngine.seedClientAttachments(restoreSentCloudMedia())
                 }
             }
 
@@ -2355,7 +2474,7 @@ class AgyChatBackend(
             }
             for (att in m.attachments) {
                 if (!att.isImage || att.path.isBlank() || !att.localUri.isNullOrBlank()) continue
-                sources.add(if (att.path.startsWith("file://") || att.path.startsWith("http")) att.path else "file://${att.path}")
+                sources.add(if (att.path.contains("://")) att.path else "file://${att.path}")
             }
             if (sources.size >= PREFETCH_IMAGES) break
         }
@@ -2376,7 +2495,7 @@ class AgyChatBackend(
         backendScope.launch(Dispatchers.IO) {
             for (src in todo) {
                 if (activeStreamConversationId != conversationId) return@launch
-                ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(application, src, agyHubClient, hubUrl)
+                ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(application, src, agyHubClient, hubUrl, conversationId)
                 if (!ai.antigem.data.remote.HubMediaResolver.isLocalOrCached(application, src)) {
                     synchronized(prefetchLock) {
                         if (prefetchConversationId == conversationId) {
@@ -2520,6 +2639,9 @@ class AgyChatBackend(
             if (!currentTarget(target)) throw CancellationException("AGY send target changed")
             if (!queued) {
                 val display = currentAtts.map(ai.antigem.data.media.InlineMediaStore::forDisplay)
+                if (display.any { it.isImage || it.isAudio }) {
+                    rememberSentCloudMedia(clientMessageId, display)
+                }
                 val made = engineLock.withLock {
                     currentCoroutineContext().ensureActive()
                     if (!isSelectedChat(conv.id) || _optimisticSend.value?.tag != clientTag) return@withLock null
@@ -3903,6 +4025,7 @@ class AgyChatBackend(
     /** Stops streaming the current AGY chat because another agent's chat is being opened. */
     fun detach() {
         leaveStream()
+        ai.antigem.data.remote.HubMediaResolver.activeConversationId = ""
         currentAssistantMsgId = null
         hasStartedRunning = false
         hasSeenTurnActivity = false

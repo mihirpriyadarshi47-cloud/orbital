@@ -234,9 +234,10 @@ class AgyHubClient {
         stepsPage: exa.language_server_pb.Slice? = null,
         disableRehydration: Boolean = false,
         executorPage: exa.language_server_pb.Slice? = null,
-        subscriberId: String = UUID.randomUUID().toString()
+        subscriberId: String = UUID.randomUUID().toString(),
+        verbosity: exa.language_server_pb.ClientTrajectoryVerbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI
     ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> =
-        chatService.streamAgentStateUpdates(cascadeId, hubUrl, stepsPage, disableRehydration, executorPage, subscriberId)
+        chatService.streamAgentStateUpdates(cascadeId, hubUrl, stepsPage, disableRehydration, executorPage, subscriberId, verbosity)
 
     suspend fun updateAgentStatePage(request: exa.language_server_pb.AgentStatePageUpdateRequest) =
         chatService.updateAgentStatePage(request)
@@ -323,9 +324,10 @@ class AgyHubClient {
 
     suspend fun readFileAsBase64(
         uri: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        conversationId: String = ""
     ): Result<String> =
-        projectService.readFileAsBase64(uri, hubUrl)
+        projectService.readFileAsBase64(uri, hubUrl, conversationId)
 
     suspend fun saveMediaAsArtifact(
         mimeType: String,
