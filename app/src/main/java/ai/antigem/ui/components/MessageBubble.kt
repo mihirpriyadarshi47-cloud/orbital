@@ -463,8 +463,11 @@ fun UserMessageBubble(
 
         val displayContent = message.content
         val hasText = remember(displayContent, message.attachments) {
-            displayContent.isNotBlank() && !(message.attachments.any { it.isAudio } &&
-                displayContent.trim() in setOf("Voice note", "Voice message"))
+            val trimmed = displayContent.trim()
+            trimmed.isNotBlank() &&
+                !(message.attachments.any { it.isAudio } && trimmed in setOf("Voice note", "Voice message")) &&
+                !(message.attachments.any { it.isImage } && trimmed == "Image") &&
+                !(message.attachments.isNotEmpty() && trimmed == "Attachment")
         }
         val bubble = RoundedCornerShape(22.dp, 22.dp, 4.dp, 22.dp)
         val maxWidth = if (LocalConfiguration.current.screenWidthDp >= 600) 520.dp else 316.dp

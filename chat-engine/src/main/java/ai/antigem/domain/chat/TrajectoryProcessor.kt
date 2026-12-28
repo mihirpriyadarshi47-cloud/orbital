@@ -200,9 +200,11 @@ abstract class TrajectoryProcessor(
     private var pendingFrom: Int? = null
     private var waitingForPrompt = false
     private var latestEcho: ChatTurn.User? = null
-    // Highest confirmed step count seen for the current conversation (prevents stale cloud rehydration snapshots
-    // from wiping a newer response and flashing older chat state back onto screen).
-    @Volatile private var highWaterStepCount: Int = 0
+    // Local attachments preserved across PROD_UI echoes and same-chat reconnects so cloud user images never turn blank.
+    private val clientAttachmentCache = java.util.concurrent.ConcurrentHashMap<String, List<ChatAttachment>>()
+    private val confirmedUserAttachments = java.util.concurrent.ConcurrentHashMap<Int, List<ChatAttachment>>()
+    private val slimUserMediaSteps = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val userMediaStepsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     fun hasLiveTranscript(): Boolean = completedTurns.isNotEmpty() || activeStepsMap.isNotEmpty()
 
@@ -314,7 +316,41 @@ abstract class TrajectoryProcessor(
         step.code_action?.let { return it.action_result?.edit?.diff?.unified_diff?.lines.isNullOrEmpty() }
         step.view_file?.let { return it.content.isBlank() && it.media_data == null && it.binary_data == null }
         step.generic?.result?.let { return it.result.isBlank() && it.full_output_uri.isNotBlank() }
+        step.generate_image?.let { g ->
+            val gm = g.generated_media
+            val gi = g.generated_image
+            val noMedia = gm == null || (gm.inline_data.size == 0 && gm.thumbnail.size == 0 && gm.uri.isBlank())
+            val noImg = gi == null || (gi.base64_data.isBlank() && gi.uri.isBlank())
+            if (noMedia && noImg) return true
+        }
         return false
+    }
+
+    /** User-input steps whose PROD_UI copy omitted attachment bytes and need a one-step full fetch. */
+    fun takeUserMediaStepsToLoad(): List<Int> =
+        slimUserMediaSteps.filter { userMediaStepsAsked.add(it) }
+
+    fun forgetUserMediaStepAsk(stepIndex: Int) {
+        userMediaStepsAsked.remove(stepIndex)
+    }
+
+    fun applyUserStepDetails(stepIndex: Int, candidates: List<Step>): Boolean {
+        slimUserMediaSteps.remove(stepIndex)
+        val fullStep = candidates.firstOrNull { candidate ->
+            (candidate.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || candidate.user_input != null) &&
+                (candidate.user_input?.media?.any { it.inline_data.size > 0 || it.thumbnail.size > 0 || it.uri.startsWith("data:") } == true ||
+                    candidate.user_input?.images?.any { it.base64_data.isNotBlank() || it.uri.startsWith("data:") } == true)
+        } ?: return false
+        val updated = userTurnOf(fullStep, stepIndex)
+        val idx = completedTurns.indexOfFirst { it is ChatTurn.User && it.stepIndex == stepIndex }
+        if (idx < 0) return false
+        val existing = completedTurns[idx] as ChatTurn.User
+        completedTurns[idx] = updated.copy(
+            text = updated.text.ifBlank { existing.text },
+            createdAt = updated.createdAt ?: existing.createdAt,
+            clientMessageId = updated.clientMessageId ?: existing.clientMessageId
+        )
+        return true
     }
 
     /** Checkpoint steps whose full data is still to be read (each is returned once). */
@@ -402,6 +438,8 @@ abstract class TrajectoryProcessor(
             stepBlocksCache = java.util.IdentityHashMap()
             return
         }
+        val sameConversation = newConversationId.isNotBlank() &&
+            (conversationId == newConversationId || conversationId.isBlank())
         conversationId = newConversationId
         trajectoryId = ""
         toolImageCache.clear()
@@ -434,7 +472,12 @@ abstract class TrajectoryProcessor(
         pendingFrom = null
         waitingForPrompt = false
         latestEcho = null
-        highWaterStepCount = 0
+        slimUserMediaSteps.clear()
+        userMediaStepsAsked.clear()
+        if (!sameConversation) {
+            clientAttachmentCache.clear()
+            confirmedUserAttachments.clear()
+        }
         messageCache = java.util.IdentityHashMap()
         firstSeenAt.clear()
         hiddenBelow = 0
@@ -455,6 +498,9 @@ abstract class TrajectoryProcessor(
     ) {
         if (convId.isNotBlank()) {
             conversationId = convId
+        }
+        if (attachments.isNotEmpty() && clientMessageId.isNotBlank()) {
+            clientAttachmentCache[clientMessageId] = attachments
         }
         if (hasSeenClientTag(CLIENT_MSG_TAG_PREFIX + clientMessageId)) return
         finalizeActiveTurn()
@@ -499,7 +545,9 @@ abstract class TrajectoryProcessor(
     /** The next page after a successful explicit rewind can legitimately predate the echo. */
     fun allowRewind() {
         latestEcho = null
-        highWaterStepCount = 0
+        confirmedUserAttachments.clear()
+        slimUserMediaSteps.clear()
+        userMediaStepsAsked.clear()
         pendingUserTurn = null
         pendingFrom = null
         waitingForPrompt = false
@@ -544,21 +592,20 @@ abstract class TrajectoryProcessor(
         if (convId != null && conversationId.isNotBlank() && convId != conversationId) return false
         val stepsUpdate = update.main_trajectory_update?.steps_update
         val effectiveSteps = stepsUpdate?.steps ?: emptyList()
-        val effectiveIndices = stepsUpdate?.indices?.takeIf { it.isNotEmpty() } ?: effectiveSteps.indices.toList()
-        val totalLength = stepsUpdate?.total_length ?: effectiveSteps.size
+        val boundsStart = stepsUpdate?.page_bounds?.start_index?.takeIf { it > 0 } ?: 0
+        val effectiveIndices = stepsUpdate?.indices?.takeIf { it.isNotEmpty() }
+            ?: List(effectiveSteps.size) { boundsStart + it }
+        val totalLength = stepsUpdate?.total_length ?: (boundsStart + effectiveSteps.size)
+        val deliveredEnd = if (effectiveSteps.isEmpty()) 0 else (effectiveIndices.maxOrNull() ?: -1) + 1
         val fullReplay = effectiveSteps.isNotEmpty() && effectiveSteps.size == totalLength &&
             effectiveIndices.size == totalLength && effectiveIndices.indices.all { effectiveIndices[it] == it }
-        // Rehydrating an old cloud chat can replay a stale pre-send or pre-response snapshot
-        // (even across a cloud worker trajectory_id swap). Discard regressive snapshots before
-        // touching latestEcho, status, counts, or turns so the UI never flashes older chat state.
         val sameConv = convId == null || conversationId.isBlank() || convId == conversationId
-        if (sameConv && (initialPage || fullReplay) && stepsUpdate != null) {
-            latestEcho?.let { echo ->
-                if (totalLength <= echo.stepIndex) return false
-            }
-            if (hasLiveTranscript() && highWaterStepCount > 0) {
-                if (totalLength < highWaterStepCount) return false
-                if (effectiveSteps.isEmpty() && totalLength == 0) return false
+        if (sameConv && stepsUpdate != null) {
+            if (initialPage || fullReplay) {
+                latestEcho?.let { echo ->
+                    if (totalLength <= echo.stepIndex) return false
+                }
+                if (hasLiveTranscript() && effectiveSteps.isEmpty() && totalLength == 0) return false
             }
         }
         if (trajId != null && trajectoryId.isNotEmpty() && trajectoryId != trajId) latestEcho = null
@@ -571,20 +618,30 @@ abstract class TrajectoryProcessor(
         val executionError = executorMeta?.execution_error
 
         // Hub rule (main.js `kg`): a conversation is running iff its own `status` is RUNNING.
-        // `executorLoopStatus` is not used by the hub for the running indicator, and a mid-run rehydration snapshot
-        // only carries historical `executor_metadatas` (e.g. terminationReason=NO_TOOL_CALL from the previous turn)
-        // while the current executor is still running and absent from the snapshot.
-        val daemonRunning = status == CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING
-        val daemonIdle = status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE || update.fully_idle
-        fullyIdle = update.fully_idle
+        // Fall back to main_trajectory_update.status when top-level status is UNSPECIFIED on cloud delta frames.
+        val effectiveStatus = status.takeUnless { it == CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED }
+            ?: update.main_trajectory_update?.status?.takeUnless { it == CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED }
+            ?: CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED
+        val frameFullyIdle = update.fully_idle || update.main_trajectory_update?.fully_idle == true
+        val daemonRunning = when (effectiveStatus) {
+            CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING -> true
+            CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED -> isRunning && !frameFullyIdle
+            else -> false
+        }
+        val daemonIdle = effectiveStatus == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE || frameFullyIdle
+        fullyIdle = frameFullyIdle
 
         update.pending_agent_messages_update?.let { applyPendingMessagesUpdate(it) }
 
         if (stepsUpdate != null) {
-            totalStepsLength = totalLength
-            val end = if (effectiveSteps.isEmpty()) 0 else (effectiveIndices.maxOrNull() ?: -1) + 1
-            receivedStepsLength = if (initialPage) end else maxOf(end, minOf(receivedStepsLength, totalLength))
-            highWaterStepCount = maxOf(highWaterStepCount, totalLength, end)
+            val regressiveDelta = !initialPage && !fullReplay && totalLength in 1 until totalStepsLength
+            val effectiveTotal = when {
+                regressiveDelta -> maxOf(totalStepsLength, deliveredEnd)
+                totalLength > 0 -> totalLength
+                else -> maxOf(totalStepsLength, deliveredEnd)
+            }
+            totalStepsLength = effectiveTotal
+            receivedStepsLength = if (initialPage) deliveredEnd else maxOf(deliveredEnd, minOf(receivedStepsLength, effectiveTotal))
         }
         for (s in effectiveSteps) {
             s.user_input?.let { input ->
@@ -730,26 +787,41 @@ abstract class TrajectoryProcessor(
         val exact = completedTurns.indexOfFirst { it is ChatTurn.User && it.clientMessageId == id }
         val index = if (exact >= 0) exact else {
             if (from == null) return
+            val pendingVis = visiblePrompt(pending.text)
             // Without wire identity never consume a historical prompt just because
             // it has the same text. Two possible new matches are ambiguous too.
             completedTurns.indices.singleOrNull { i ->
                 val row = completedTurns[i] as? ChatTurn.User ?: return@singleOrNull false
-                row.stepIndex >= from && row.clientMessageId == null && !row.viaVoice &&
-                    visiblePrompt(row.text) == visiblePrompt(pending.text) &&
+                if (row.stepIndex < from || row.clientMessageId != null || row.viaVoice) return@singleOrNull false
+                val rowVis = visiblePrompt(row.text)
+                val textMatches = rowVis == pendingVis ||
+                    (pending.attachments.isNotEmpty() && rowVis.isBlank() && pendingVis in setOf("Image", "Voice note", "Attachment"))
+                textMatches &&
                     row.attachments.size == pending.attachments.size && row.attachments.indices.all { j ->
                         val a = row.attachments[j]
                         val b = pending.attachments[j]
-                        a.name == b.name && a.isImage == b.isImage && a.isAudio == b.isAudio &&
+                        val nameMatches = a.name == b.name ||
+                            a.name in setOf("Image", "Voice Note", "Attachment") ||
+                            a.name.startsWith("Voice Note (") ||
+                            a.name.startsWith("attachment_")
+                        nameMatches && a.isImage == b.isImage && a.isAudio == b.isAudio &&
                             (a.size == 0L || b.size == 0L || a.size == b.size)
                     }
             } ?: return
         }
         val echoed = completedTurns[index] as ChatTurn.User
+        val mergedAtts = mergeUserAttachments(echoed.attachments, pending.attachments)
+        if (echoed.stepIndex >= 0 && mergedAtts.any(::hasLocalMediaData)) {
+            confirmedUserAttachments[echoed.stepIndex] = mergedAtts
+            if (mergedAtts.none { (it.isImage || it.isAudio) && !hasLocalMediaData(it) }) {
+                slimUserMediaSteps.remove(echoed.stepIndex)
+            }
+        }
         // A partial echo can carry the tag before it carries the text or media.
         val confirmed = echoed.copy(
             clientMessageId = id,
             text = echoed.text.ifBlank { pending.text },
-            attachments = echoed.attachments.ifEmpty { pending.attachments }
+            attachments = mergedAtts
         )
         completedTurns[index] = confirmed
         latestEcho = confirmed
@@ -786,19 +858,25 @@ abstract class TrajectoryProcessor(
         hiddenBelow = 0
         var indices = pageIndices
         var steps = pageSteps
-        if ((pageIndices.firstOrNull() ?: 0) > 0) {
+        val pageStart = pageIndices.firstOrNull() ?: 0
+        if (pageStart > 0) {
             val firstPrompt = pageSteps.indexOfFirst { it.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || it.user_input != null }
             if (firstPrompt > 0 && pageIndices.size == pageSteps.size) {
                 hiddenBelow = pageIndices[firstPrompt]
                 indices = pageIndices.drop(firstPrompt)
                 steps = pageSteps.drop(firstPrompt)
+            } else {
+                // Keep hiddenBelow >= pageStart even when a long single-turn tail page contains no user prompt,
+                // so out-of-window historical deltas < pageStart never overwrite activeStepsMap.
+                hiddenBelow = pageStart
             }
         }
+        val baseStartStep = indices.firstOrNull() ?: 0
         completedTurns.clear()
         savedUsage.clear()
         stepBlocksCache = java.util.IdentityHashMap()
         activeStepsMap.clear()
-        activeTurnStartStep = 0
+        activeTurnStartStep = baseStartStep
 
         var currentTurnBlocks = mutableListOf<TurnBlock>()
         var currentTurnSteps = mutableListOf<Step>()
@@ -810,8 +888,8 @@ abstract class TrajectoryProcessor(
 
             if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
                 if (currentTurnBlocks.isNotEmpty()) {
-                    val prevUserStepIdx = if (lastUserStepArrayIndex >= 0) (indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) else -1
-                    val turnId = "${conversationId}_${prevUserStepIdx + 1}"
+                    val turnStartIdx = if (lastUserStepArrayIndex >= 0) ((indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) + 1) else baseStartStep
+                    val turnId = "${conversationId}_$turnStartIdx"
                     val tokenUsage = computeTokenUsage(currentTurnSteps)
                     completedTurns.add(ChatTurn.Assistant(turnId = turnId, blocks = currentTurnBlocks.toList(), tokenUsage = tokenUsage, modelId = turnModel(currentTurnSteps), createdAt = turnTime(currentTurnSteps)))
                     currentTurnBlocks = mutableListOf()
@@ -837,8 +915,8 @@ abstract class TrajectoryProcessor(
                 activeStepsMap[stepIndex] = steps[i]
             }
         } else if (currentTurnBlocks.isNotEmpty()) {
-            val lastUserStepIdx = if (lastUserStepArrayIndex >= 0) (indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) else -1
-            val turnId = "${conversationId}_${lastUserStepIdx + 1}"
+            val turnStartIdx = if (lastUserStepArrayIndex >= 0) ((indices.getOrNull(lastUserStepArrayIndex) ?: lastUserStepArrayIndex) + 1) else baseStartStep
+            val turnId = "${conversationId}_$turnStartIdx"
             for (i in (lastUserStepArrayIndex + 1) until steps.size) {
                 savedUsage[indices.getOrNull(i) ?: i] = usageOf(steps[i])
             }
@@ -852,7 +930,7 @@ abstract class TrajectoryProcessor(
      * Touches activeStepsMap; a completed turn only gets the late change of one of its own steps (updateEarlierTurnStep).
      */
     private fun ingestIncrementalDeltas(indices: List<Int>, steps: List<Step>, totalLength: Int) {
-        if (totalLength in 1..activeStepsMap.size) {
+        if (totalLength >= totalStepsLength && totalLength in 1..activeStepsMap.size) {
             activeStepsMap.keys.retainAll { it < totalLength }
         }
 
@@ -866,9 +944,27 @@ abstract class TrajectoryProcessor(
                 // A replayed prompt is an edit to its own row, not the start
                 // of a new reply. Keep the active turn, its id and its usage.
                 if (stepIndex < activeTurnStartStep) {
+                    val userTurn = userTurnOf(step, stepIndex)
                     val existing = completedTurns.indexOfFirst { it is ChatTurn.User && it.stepIndex == stepIndex }
-                    if (existing >= 0) completedTurns[existing] = userTurnOf(step, stepIndex)
+                    if (existing >= 0) {
+                        completedTurns[existing] = userTurn
+                    } else {
+                        val insertAt = completedTurns.indexOfFirst { turn ->
+                            when (turn) {
+                                is ChatTurn.User -> turn.stepIndex > stepIndex
+                                is ChatTurn.Assistant -> (turn.blocks.firstOrNull()?.stepIndex ?: Int.MAX_VALUE) > stepIndex
+                            }
+                        }
+                        if (insertAt >= 0) completedTurns.add(insertAt, userTurn) else completedTurns.add(userTurn)
+                    }
                     continue
+                }
+                // Preserve any active steps > stepIndex if cloud deltas arrived out of order around a user prompt.
+                val stepsAfterPrompt = if (activeStepsMap.keys.any { it > stepIndex }) {
+                    activeStepsMap.filterKeys { it > stepIndex }
+                } else emptyMap()
+                if (stepsAfterPrompt.isNotEmpty()) {
+                    activeStepsMap.keys.removeAll { it >= stepIndex }
                 }
                 finalizeActiveTurn()
                 savedUsage.clear()
@@ -883,6 +979,9 @@ abstract class TrajectoryProcessor(
 
                 activeTurnStartStep = stepIndex + 1
                 activeStepsMap.clear()
+                if (stepsAfterPrompt.isNotEmpty()) {
+                    activeStepsMap.putAll(stepsAfterPrompt)
+                }
             } else if (!updateEarlierTurnStep(stepIndex, step)) {
                 activeStepsMap[stepIndex] = step
             }
@@ -2068,9 +2167,12 @@ abstract class TrajectoryProcessor(
                 // the picture is kept as a file (the card shows file:// images); a data uri only if it cannot be stored
                 output = when {
                     media != null && media.inline_data.size > 0 -> {
-                        val inlineBytes = media.inline_data
                         val mime = media.mime_type.takeIf { it.isNotBlank() } ?: "image/png"
-                        cache.imageUri(inlineBytes, mime)
+                        cache.imageUri(media.inline_data, mime)
+                    }
+                    media != null && media.thumbnail.size > 0 -> {
+                        val mime = media.mime_type.takeIf { it.isNotBlank() } ?: "image/png"
+                        cache.imageUri(media.thumbnail, mime)
                     }
                     image != null && image.base64_data.isNotBlank() -> {
                         val imageBase64 = image.base64_data
@@ -2296,11 +2398,12 @@ abstract class TrajectoryProcessor(
             val path = cache.path(m.uri, resolved)
             val type = m.mime_type.ifBlank { cache.mimeOf(m.uri) }
             val isImage = type.startsWith("image/") || (type.isBlank() && path.matches(IMAGE_PATH))
-            val hasData = m.inline_data.size > 0
+            val rawBytes = if (m.inline_data.size > 0) m.inline_data else m.thumbnail
+            val hasData = rawBytes.size > 0
             if (!isImage || (!hasData && resolved.isBlank())) return@forEachIndexed
             val mime = type.ifBlank { "image/png" }
             // inline bytes go straight to a file (no base64 text made and read back); base64 only if that fails
-            val file = if (hasData) cache.fileForBytes(m.inline_data, mime) else null
+            val file = if (hasData) cache.fileForBytes(rawBytes, mime) else null
             list += ChatAttachment(
                 id = "tool_${stepIndex}_media_$i",
                 name = m.display_name.ifBlank { path.substringAfterLast('/') }.ifBlank { "image_${i + 1}" },
@@ -2309,7 +2412,7 @@ abstract class TrajectoryProcessor(
                 mimeType = mime,
                 localUri = file?.let(cache::uri) ?: resolved.takeIf { m.uri.startsWith("data:") && it.isNotBlank() },
                 size = file?.length() ?: 0L,
-                base64 = if (hasData && file == null) cache.fallback(m.inline_data) else null
+                base64 = if (hasData && file == null) cache.fallback(rawBytes) else null
             )
         }
         imageData.forEachIndexed { i, d ->
@@ -2344,6 +2447,32 @@ abstract class TrajectoryProcessor(
         return images
     }
 
+    private fun hasLocalMediaData(att: ChatAttachment): Boolean {
+        if (!att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank()) return true
+        val p = att.path
+        if (p.startsWith("data:") || p.startsWith("http://") || p.startsWith("https://") || p.startsWith("content://")) return true
+        if (p.isNotBlank() && java.io.File(p.removePrefix("file://")).isFile) return true
+        return false
+    }
+
+    private fun mergeUserAttachments(wire: List<ChatAttachment>, fallback: List<ChatAttachment>?): List<ChatAttachment> {
+        if (fallback.isNullOrEmpty()) return wire
+        if (wire.isEmpty()) return fallback
+        return wire.mapIndexed { idx, w ->
+            if (hasLocalMediaData(w)) return@mapIndexed w
+            val fb = fallback.getOrNull(idx)?.takeIf { it.isImage == w.isImage && it.isAudio == w.isAudio }
+                ?: fallback.firstOrNull { it.name == w.name && it.isImage == w.isImage && it.isAudio == w.isAudio }
+                ?: return@mapIndexed w
+            w.copy(
+                name = if (w.name in setOf("Image", "Voice Note", "Attachment") || w.name.startsWith("attachment_")) fb.name.ifBlank { w.name } else w.name,
+                path = w.path.ifBlank { fb.path },
+                localUri = w.localUri ?: fb.localUri,
+                base64 = w.base64 ?: fb.base64,
+                size = if (w.size > 0L) w.size else fb.size
+            )
+        }
+    }
+
     /**
      * The chat turn of a user-input step. A request sent by a voice call shows what was said (and the voice's line),
      * without the call's prompt scaffolding or the speech clips; the full prompt stays in [ChatTurn.User.rawText].
@@ -2355,19 +2484,29 @@ abstract class TrajectoryProcessor(
             ?: step.user_input?.client_message_id?.takeIf { it.isNotBlank() }
         val createdAt = parseTimestampToMillis(step.metadata?.created_at)?.takeIf { it > 0 }
         val voice = VoiceTurn.parse(userText, tags)
+        val echoed = latestEcho?.takeIf { old ->
+            old.stepIndex == stepIndex && (old.clientMessageId == clientMessageId ||
+                (clientMessageId == null && userText == old.text))
+        }
         // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
         // on screen, so editing the message brings the files back)
-        val attachments = extractUserAttachments(step.user_input, stepIndex) +
+        val wireAttachments = extractUserAttachments(step.user_input, stepIndex) +
             attachedFiles(userText, "att_$stepIndex")
+        val fallbackAttachments = (if (stepIndex >= 0) confirmedUserAttachments[stepIndex] else null)
+            ?: clientMessageId?.let { clientAttachmentCache[it] }
+            ?: echoed?.attachments
+        val attachments = mergeUserAttachments(wireAttachments, fallbackAttachments)
+        if (stepIndex >= 0 && attachments.any(::hasLocalMediaData)) {
+            confirmedUserAttachments[stepIndex] = attachments
+        }
+        if (stepIndex >= 0 && attachments.any { (it.isImage || it.isAudio) && !hasLocalMediaData(it) }) {
+            slimUserMediaSteps.add(stepIndex)
+        }
         if (voice == null) {
-            val echoed = latestEcho?.takeIf { old ->
-                old.stepIndex == stepIndex && (old.clientMessageId == clientMessageId ||
-                    (clientMessageId == null && userText == old.text))
-            }
             return ChatTurn.User(
                 stepIndex = stepIndex,
                 text = userText.ifBlank { echoed?.text.orEmpty() },
-                attachments = attachments.ifEmpty { echoed?.attachments.orEmpty() },
+                attachments = attachments,
                 createdAt = createdAt ?: echoed?.createdAt,
                 clientMessageId = clientMessageId ?: echoed?.clientMessageId
             )
@@ -2390,10 +2529,12 @@ abstract class TrajectoryProcessor(
 
         userInput.media.forEachIndexed { idx, media ->
             val resolvedMime = media.mime_type.ifBlank { cache.mimeOf(media.uri) }
-            val stored = if (media.inline_data.size > 0) cache.fileForBytes(media.inline_data, resolvedMime) else null
-            val uri = if (stored != null && media.uri.startsWith("data:")) cache.uri(stored) else cache.storedDataUri(media.uri)
+            val rawBytes = if (media.inline_data.size > 0) media.inline_data else media.thumbnail
+            val stored = if (rawBytes.size > 0) cache.fileForBytes(rawBytes, resolvedMime) else null
+            val storedUri = stored?.let(cache::uri)
+            val uri = if (storedUri != null && media.uri.startsWith("data:")) storedUri else cache.storedDataUri(media.uri)
             val cleanUri = cache.path(media.uri, uri)
-            if (resolvedMime.isBlank() && cleanUri.isBlank() && media.inline_data.size == 0) {
+            if (resolvedMime.isBlank() && cleanUri.isBlank() && rawBytes.size == 0) {
                 return@forEachIndexed
             }
             val isAud = resolvedMime.startsWith("audio/") || cleanUri.endsWith(".m4a", true) || cleanUri.endsWith(".mp3", true) || cleanUri.endsWith(".wav", true) || cleanUri.endsWith(".ogg", true)
@@ -2419,8 +2560,9 @@ abstract class TrajectoryProcessor(
                     isAudio = isAud,
                     durationSeconds = dur,
                     mimeType = resolvedMime.ifBlank { if (isAud) "audio/mp4" else if (isImg) "image/jpeg" else "" },
-                    localUri = stored?.let(cache::uri) ?: uri.takeIf { media.uri.startsWith("data:") && it.isNotBlank() },
-                    base64 = if (stored == null && media.inline_data.size > 0) cache.fallback(media.inline_data) else null
+                    localUri = storedUri ?: uri.takeIf { media.uri.startsWith("data:") && it.isNotBlank() },
+                    size = stored?.length() ?: 0L,
+                    base64 = if (stored == null && rawBytes.size > 0) cache.fallback(rawBytes) else null
                 )
             )
         }

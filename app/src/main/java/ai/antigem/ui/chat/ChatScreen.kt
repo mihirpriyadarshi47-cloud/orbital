@@ -1269,11 +1269,6 @@ fun ChatScreen(
             }
         )
     } else null
-    FeedPrefetch(
-        listState, feedWindow, messages, enabled = windowVisible,
-        hasOlder = { !isDshChat && viewModel.hasOlderToLoad(convKey) },
-        loadOlder = { viewModel.loadOlderMessages(convKey) },
-    )
 
     // The last row may be visible behind the composer. Only resume at the
     // actual scroll limit, which includes the list's measured bottom padding.
@@ -1297,6 +1292,18 @@ fun ChatScreen(
     val workContext = remember(convKey) { WorkContext { shouldAutoScroll = false } }
     var isUserDragging by remember { mutableStateOf(false) }
     var lastUserDragEndedAt by remember { mutableStateOf(0L) }
+    if (shouldAutoScroll && !isUserDragging) {
+        SideEffect { feedWindow.dropAnchor() }
+    }
+
+    FeedPrefetch(
+        listState, feedWindow, messages,
+        // While a reply is actively running and pinned to the tail, never auto-trigger loadOlder()
+        // restreams just because folded StepGroup pills fit in < PREFETCH_ROWS items.
+        enabled = windowVisible && !(isActivelyRunning && shouldAutoScroll && !isUserDragging),
+        hasOlder = { !isDshChat && viewModel.hasOlderToLoad(convKey) },
+        loadOlder = { viewModel.loadOlderMessages(convKey) },
+    )
 
     val focusCoordinator = ai.antigem.ui.components.LocalAppFocusCoordinator.current
     val chatInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }

@@ -21,8 +21,13 @@ internal class AgyHistoryRequest(
     var executors: Slice? = if (executorCount > 64) Slice(executorCount - 16, executorCount.coerceAtMost(Int.MAX_VALUE - 16) + 16) else Slice(0, 64)
         private set
     private var correctedExecutors = false
+    @Volatile private var liveOpened = false
     var corrected = false
         private set
+
+    fun markLiveOpened() {
+        liveOpened = true
+    }
 
     // "initial" bounds also filter future deltas. Only after validating the bounded
     // snapshot, keep its left edge and open the right edge (zero in the hub protocol).
@@ -34,15 +39,17 @@ internal class AgyHistoryRequest(
         generator_metadatas_page_bounds = executors?.let { Slice(0, 1) }
     )
 
-    // Older hubs can reject the page update. A clipped subscription still sends
-    // total_length and status changes, even though it no longer sends new steps.
+    // Older hubs can reject the page update (or omit page_bounds on excluded deltas).
+    // A clipped subscription still sends total_length and status changes without new steps.
     fun clipped(update: TrajectoryUpdate): Boolean {
         val su = update.steps_update
         val meta = update.executor_metadatas_update
-        fun outside(bounds: Slice?, total: Int) =
-            bounds != null && bounds.end_index_exclusive in 1 until total
-        return (su != null && outside(su.page_bounds, su.total_length)) ||
-            (executors != null && meta != null && outside(meta.page_bounds, meta.total_length))
+        fun outside(bounds: Slice?, fallbackEnd: Int, total: Int): Boolean {
+            if (bounds != null) return bounds.end_index_exclusive in 1 until total
+            return !liveOpened && fallbackEnd in 1 until total
+        }
+        return (su != null && outside(su.page_bounds, steps.end_index_exclusive, su.total_length)) ||
+            (executors != null && meta != null && outside(meta.page_bounds, executors?.end_index_exclusive ?: 0, meta.total_length))
     }
 
     /** Older hubs can reject the metadata bounds. Never remove the step bounds. */

@@ -139,7 +139,7 @@ class AgyStreamRecoveryTest {
         assertTrue(page.adjust(25, -1, 0, -1))
         assertEquals(25, page.steps.end_index_exclusive)
         assertTrue(page.adjust(25, -1, 0, -1))
-        assertTrue(runCatching { page.adjust(25, -1, 0, -1) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { page.adjust(25, -1, 0, -1) }.exceptionOrNull() is IOException)
         assertEquals(25, page.steps.end_index_exclusive)
         assertFalse(AgyHistoryRequest(0, 120, 0).adjust(0, -1, 0, -1))
     }

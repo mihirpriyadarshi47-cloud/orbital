@@ -92,6 +92,7 @@ internal fun FeedPrefetch(
         if (!enabled) return@LaunchedEffect
         var askedAtTotal = -1
         var askedAt = 0L
+        var lastRemoteAskAt = 0L
         snapshotFlow {
             // A desktop message can be taller than the viewport. Don't page on every cold open.
             val atEnd = waitForScroll && !state.canScrollForward && state.canScrollBackward
@@ -107,12 +108,17 @@ internal fun FeedPrefetch(
                 window.keepInPlace(state)
                 return@collect
             }
-            askedAtTotal = total
-            askedAt = now
             if (window.hasAbove) {
+                askedAtTotal = total
+                askedAt = now
                 window.olderStopped = false
                 window.loadEarlier(latest, state)
             } else if (available()) {
+                // Enforce a minimum cooldown between server restream requests even as live streaming adds rows.
+                if (now - lastRemoteAskAt < 2_500L) return@collect
+                askedAtTotal = total
+                askedAt = now
+                lastRemoteAskAt = now
                 window.requestOlder(latest, state, request)
             }
         }

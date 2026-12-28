@@ -237,6 +237,14 @@ class AgyChatBackend(
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
 
     private val knownDaemonCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val knownCloudCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun isCloudConversation(id: String): Boolean =
+        id.isNotBlank() && (
+            knownCloudCascadeIds.contains(id) ||
+                _currentConversation.value?.takeIf { it.id == id }?.isCloud == true ||
+                _conversations.value.find { it.id == id }?.isCloud == true
+            )
 
     /** The hub's context window reading for a chat (`/context`, the context chip). */
     data class ContextUsage(val conversationId: String, val usage: exa.language_server_pb.ContextWindowUsage)
@@ -367,6 +375,21 @@ class AgyChatBackend(
             for (index in stepIndices) {
                 val checkpoint = ai.antigem.data.remote.services.AgyConversationService.instance.getCheckpoint(conversationId, index) ?: continue
                 applyToEngine(conversationId) { trajectoryEngine.applyCheckpointDetails(index, checkpoint); true }
+            }
+        }
+    }
+
+    /** Fetches full user-input steps whose PROD_UI copy stripped inline image/audio bytes (common on Cloud chats). */
+    private fun loadUserMediaDetails(conversationId: String, stepIndices: List<Int>) {
+        backendScope.launch(Dispatchers.IO) {
+            for (index in stepIndices) {
+                if (activeStreamConversationId != conversationId) return@launch
+                val candidates = ai.antigem.data.remote.services.AgyConversationService.instance.getFullStepCandidates(conversationId, index)
+                if (candidates.isEmpty()) {
+                    trajectoryEngine.forgetUserMediaStepAsk(index)
+                    continue
+                }
+                applyToEngine(conversationId) { trajectoryEngine.applyUserStepDetails(index, candidates) }
             }
         }
     }
@@ -852,9 +875,11 @@ class AgyChatBackend(
         val conv = convList.find { it.id == curId } ?: current
         val activeInst = instances.find { it.conversationId == curId }
         val streamBusy = stream?.takeIf { it.conversationId == curId }?.let { !it.fullyIdle } == true
+        // On cloud summaries, `hasActivity` means unread cloud updates rather than an executing background process.
+        val busyActivity = conv.notFullyIdle || (!conv.isCloud && conv.hasActivity)
         // a summary still RUNNING while the loop is idle is background work (subagents, background tasks)
         conn.isHubOnline && !activelyRunning &&
-            (streamBusy || conv.isRunning || conv.notFullyIdle || conv.hasActivity || activeInst != null)
+            (streamBusy || conv.isRunning || busyActivity || activeInst != null)
     }.distinctUntilChanged()
     .stateIn(backendScope, SharingStarted.Eagerly, false)
 
@@ -1172,6 +1197,7 @@ class AgyChatBackend(
         val activeId = _currentConversation.value?.id
         synchronized(summariesLock) {
             cloudUpdatedAt.clear()
+            knownCloudCascadeIds.clear()
             val all = _conversations.value
             if (all.any { it.isCloud && it.id != activeId }) {
                 _conversations.value = all.filter { !it.isCloud || it.id == activeId }
@@ -1220,11 +1246,18 @@ class AgyChatBackend(
                                 if (map[id]?.isCloud == true && (id != activeId || _messages.value.isEmpty())) {
                                     map.remove(id)
                                     knownDaemonCascadeIds.remove(id)
+                                    knownCloudCascadeIds.remove(id)
                                 }
                             }
                             for (c in update.updated) {
-                                map[c.id] = steadyCloudTime(c)
+                                val prev = map[c.id]
+                                val merged = c.copy(
+                                    stepCount = maxOf(c.stepCount, prev?.stepCount ?: 0),
+                                    cloudProjectId = c.cloudProjectId?.ifBlank { prev?.cloudProjectId } ?: prev?.cloudProjectId ?: ""
+                                )
+                                map[c.id] = steadyCloudTime(merged)
                                 knownDaemonCascadeIds.add(c.id)
+                                knownCloudCascadeIds.add(c.id)
                             }
                             _conversations.value = map.values.sortedByDescending { it.updatedAt }
                             map
@@ -1234,14 +1267,20 @@ class AgyChatBackend(
                         val fresh = activeId?.let { byId[it] }
                         if (curr != null && fresh != null && fresh.isCloud && curr.id == fresh.id) {
                             val title = fresh.title.takeIf { it.isNotBlank() && it != "Conversation" && it != "New Chat" } ?: curr.title
-                            if (title != curr.title || curr.isRunning != fresh.isRunning || curr.notFullyIdle != fresh.notFullyIdle) {
+                            val nextSteps = maxOf(curr.stepCount, fresh.stepCount)
+                            if (title != curr.title || curr.isRunning != fresh.isRunning || curr.notFullyIdle != fresh.notFullyIdle || nextSteps != curr.stepCount) {
                                 _currentConversation.value = curr.copy(
                                     title = title, isRunning = fresh.isRunning, notFullyIdle = fresh.notFullyIdle,
-                                    hasActivity = fresh.hasActivity, cloudProjectId = curr.cloudProjectId ?: fresh.cloudProjectId
+                                    hasActivity = fresh.hasActivity, stepCount = nextSteps,
+                                    cloudProjectId = curr.cloudProjectId?.ifBlank { fresh.cloudProjectId } ?: fresh.cloudProjectId
                                 )
                             }
                         }
                     }
+                    // Clean EOF: mark unhealthy and reconnect promptly rather than sleeping for 15s..5m with stale state.
+                    cloudSyncHealthy = false
+                    delay(2_000L)
+                    continue
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) break
                     val msg = e.message.orEmpty()
@@ -1256,8 +1295,9 @@ class AgyChatBackend(
                         continue
                     }
                 }
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(5 * 60_000L)
+                val activeCloud = _currentConversation.value?.isCloud == true
+                delay(if (activeCloud) minOf(backoff, 10_000L) else backoff)
+                backoff = (backoff * 2).coerceAtMost(if (activeCloud) 15_000L else 5 * 60_000L)
             }
         }
     }
@@ -1290,8 +1330,28 @@ class AgyChatBackend(
 
                             // Add or update valid conversations
                             for (conv in update.updated) {
+                                val isCloudRow = conv.isCloud || knownCloudCascadeIds.contains(conv.id)
                                 // a cloud chat the hub lists itself, while cloud agents are off in Settings
-                                if (conv.isCloud && !AgyCloud.enabled.value && conv.id != activeId) continue
+                                if (isCloudRow && !AgyCloud.enabled.value && conv.id != activeId) continue
+                                if (isCloudRow) {
+                                    knownCloudCascadeIds.add(conv.id)
+                                    knownDaemonCascadeIds.add(conv.id)
+                                    // When the live cloud summary stream is active, never let the local hub's stale
+                                    // remembered summary overwrite a cloud chat's live running state.
+                                    val prev = currentMap[conv.id]
+                                    if (cloudSyncHealthy && prev?.isCloud == true) {
+                                        if (conv.stepCount > prev.stepCount) {
+                                            currentMap[conv.id] = prev.copy(stepCount = conv.stepCount)
+                                        }
+                                        continue
+                                    }
+                                    val merged = conv.copy(
+                                        stepCount = maxOf(conv.stepCount, prev?.stepCount ?: 0),
+                                        cloudProjectId = conv.cloudProjectId?.ifBlank { prev?.cloudProjectId } ?: prev?.cloudProjectId ?: ""
+                                    )
+                                    currentMap[conv.id] = steadyCloudTime(merged)
+                                    continue
+                                }
                                 currentMap[conv.id] = steadyCloudTime(conv)
                                 knownDaemonCascadeIds.add(conv.id)
                             }
@@ -1546,6 +1606,7 @@ class AgyChatBackend(
             cloudProjectId = cloudProject
         )
         if (draft == null) store.newChatDraftId.value = newConv.id
+        if (newConv.isCloud) knownCloudCascadeIds.add(newConv.id)
         _currentConversation.value = newConv
         resetEngineNow(newConv.id)
         ai.antigem.ui.components.ToolCallExpansionCache.setChat(newConv.id)
@@ -1561,7 +1622,10 @@ class AgyChatBackend(
     override fun selectConversation(id: String) {
         attachGen++
         // opened again: its newest steps only, as on a first open (a chat already streaming keeps what it has)
-        if (id != activeStreamConversationId) stepsWanted.remove(id)
+        if (id != activeStreamConversationId) {
+            stepsWanted.remove(id)
+            cappedHistoryFrom.remove(id)
+        }
         Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] id=$id, activeStreamId=$activeStreamConversationId, isLoading=${_isLoadingConversation.value}, msgCount=${_messages.value.size}")
         if (id == activeStreamConversationId && persistentStreamJob?.isActive == true &&
             !_isLoadingConversation.value && _messages.value.isNotEmpty()) {
@@ -1602,8 +1666,9 @@ class AgyChatBackend(
             _conversationError.value = null
 
             val conv = _conversations.value.find { it.id == id }
-                ?: Conversation(id = id, title = "Antigravity Chat", sessionId = id)
+                ?: Conversation(id = id, title = "Antigravity Chat", sessionId = id, cloudProjectId = if (knownCloudCascadeIds.contains(id)) "" else null)
             Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] Launching stream for conv: title='${conv.title}', id=${conv.id}")
+            if (conv.isCloud) knownCloudCascadeIds.add(id)
             _currentConversation.value = conv
             // this app's pending queued sends for the chat (the daemon's queue arrives with the first frame)
             refreshQueuedMessages(id)
@@ -1629,6 +1694,7 @@ class AgyChatBackend(
             startNewChat()
             return
         }
+        if (projectId != null) knownCloudCascadeIds.add(conv.id) else knownCloudCascadeIds.remove(conv.id)
         _currentConversation.value = conv.copy(cloudProjectId = projectId, workspaceUri = if (projectId != null) "" else conv.workspaceUri)
     }
 
@@ -1751,43 +1817,72 @@ class AgyChatBackend(
             var failures = 0
             val watchdog = AgyStreamWatchdog()
             val lastFrame = java.util.concurrent.atomic.AtomicLong()
+            val lastAnyFrame = java.util.concurrent.atomic.AtomicLong()
             while (isActive && currentRead()) {
                 val started = android.os.SystemClock.elapsedRealtime()
+                val cloudStream = isCloudConversation(conversationId)
                 // 0 waits for the snapshot, -1 applies a frame. The watchdog skips busy readers.
                 lastFrame.set(0L)
+                lastAnyFrame.set(0L)
                 watchdog.resetTimer()
                 var retryPage = false
                 var stale = false
                 var failure: Exception? = null
-                if (ai.antigem.ui.chat.ChatPerf.on) ai.antigem.ui.chat.ChatPerf.note("agy page $conversationId: stepCount=${page.count} page=${page.steps.start_index}..${page.steps.end_index_exclusive} disable_rehydration=$probeNoRehydrate")
+                if (ai.antigem.ui.chat.ChatPerf.on) {
+                    val pageDesc = if (cloudStream) "unbounded(cloud)" else "${page.steps.start_index}..${page.steps.end_index_exclusive}"
+                    ai.antigem.ui.chat.ChatPerf.note("agy page $conversationId: stepCount=${page.count} page=$pageDesc disable_rehydration=$probeNoRehydrate")
+                }
                 kotlinx.coroutines.coroutineScope {
                     val collector = launch {
                         try {
                             val subscriber = UUID.randomUUID().toString()
-                            agyHubClient.streamAgentStateUpdates(conversationId, hubUrl, page.steps, probeNoRehydrate, page.executors, subscriber).collect { resp ->
+                            // Cloud chats (Remote Agents) stream unbounded: passing a closed initial_steps_page_bounds
+                            // (Slice(0, 160)) relies on RequestAgentStatePageUpdate, which does not open the right edge
+                            // on remote cloud proxies and silently drops all steps/prompts/final replies past step 160.
+                            val reqStepsPage = if (cloudStream) null else page.steps
+                            val reqExecPage = if (cloudStream) null else page.executors
+                            agyHubClient.streamAgentStateUpdates(conversationId, hubUrl, reqStepsPage, probeNoRehydrate, reqExecPage, subscriber).collect { resp ->
                                 val update = resp.update ?: return@collect
                                 currentCoroutineContext().ensureActive()
                                 if (!currentRead()) throw CancellationException("AGY reader superseded")
                                 if (update.conversation_id.isNotBlank() && update.conversation_id != conversationId) return@collect
+                                lastAnyFrame.set(android.os.SystemClock.elapsedRealtime())
                                 val previousFrame = lastFrame.getAndSet(-1L)
                                 val history = previousFrame == 0L
                                 val wasRunning = trajectoryEngine.isRunning
                                 val trajectory = update.main_trajectory_update
+                                if (!trajectory?.metadata?.project_id.isNullOrBlank()) {
+                                    knownCloudCascadeIds.add(conversationId)
+                                }
                                 val su = trajectory?.steps_update
                                 val meta = trajectory?.executor_metadatas_update
                                 val n = meta?.total_length ?: 0
                                 if (n > 0) executorHint = conversationId to n
+                                val isCloud = cloudStream || isCloudConversation(conversationId)
                                 if (history) {
-                                    retryPage = page.adjust(
-                                        su?.total_length ?: 0,
-                                        if (su == null || su.steps.isEmpty()) -1 else su.indices.lastOrNull() ?: su.steps.lastIndex,
-                                        n, meta?.indices?.lastOrNull() ?: -1
-                                    )
-                                    if (retryPage) throw CancellationException("Correcting history bounds")
-                                    val first = su?.indices?.firstOrNull() ?: 0
-                                    loadedFrom[conversationId] = first
-                                    ignoredPage = if (page.steps.start_index > 0 && first == 0) conversationId else null
-                                } else if (trajectory != null && page.clipped(trajectory)) {
+                                    val bStart = su?.page_bounds?.start_index?.takeIf { it > 0 } ?: 0
+                                    if (isCloud) {
+                                        loadedFrom[conversationId] = su?.indices?.firstOrNull() ?: bStart
+                                        ignoredPage = null
+                                    } else {
+                                        val lastIdx = if (su == null || su.steps.isEmpty()) -1
+                                            else su.indices.lastOrNull() ?: (bStart + su.steps.lastIndex)
+                                        retryPage = page.adjust(
+                                            su?.total_length ?: 0,
+                                            lastIdx,
+                                            n, meta?.indices?.lastOrNull() ?: -1
+                                        )
+                                        if (retryPage) throw CancellationException("Correcting history bounds")
+                                        val first = su?.indices?.firstOrNull() ?: bStart
+                                        val prevFrom = loadedFrom[conversationId]
+                                        loadedFrom[conversationId] = first
+                                        val expanded = (stepsWanted[conversationId] ?: OPEN_STEPS) > OPEN_STEPS
+                                        if (first > 0 && (first > page.steps.start_index || (expanded && prevFrom != null && first >= prevFrom))) {
+                                            cappedHistoryFrom[conversationId] = first
+                                        }
+                                        ignoredPage = if (page.steps.start_index > 0 && first == 0) conversationId else null
+                                    }
+                                } else if (!isCloud && trajectory != null && page.clipped(trajectory)) {
                                     // Do not publish a false end of turn. Keep the last good list
                                     // visible while the same read loop obtains a complete tail.
                                     page = AgyHistoryRequest(
@@ -1799,12 +1894,13 @@ class AgyChatBackend(
                                 }
                                 applyStreamFrame(conversationId, hubUrl, resp, update, history, page, ::currentRead)
                                 established = true
-                                if (history) {
+                                if (history && !isCloud) {
                                     val request = page.livePage(conversationId, subscriber)
                                     launch {
                                         // Keep reading during the RPC. A late response can only
                                         // affect this subscription, never a later page or chat.
-                                        withTimeoutOrNull(3_000L) { agyHubClient.updateAgentStatePage(request) }
+                                        val opened = withTimeoutOrNull(3_000L) { agyHubClient.updateAgentStatePage(request) }
+                                        if (opened?.isSuccess == true) page.markLiveOpened()
                                     }
                                 }
                                 // Status-only heartbeats cannot hide a missing tail.
@@ -1835,20 +1931,23 @@ class AgyChatBackend(
                                 continue
                             }
                             val run = _streamRun.value?.takeIf { it.conversationId == conversationId } ?: continue
-                            val isCloudChat = _currentConversation.value?.takeIf { it.id == conversationId }?.isCloud == true
-                            // Cloud gRPC streams can silently stall on mobile/worker handoffs while summaries
-                            // omit step_count and still say isRunning=true. Refresh after 35s of silence while running.
-                            if (isCloudChat && run.loopRunning && !trajectoryEngine.isWaitingInteraction &&
-                                store.attachmentProgress.value.isEmpty() && now - frameAt >= 35_000L &&
-                                lastFrame.get() == frameAt
+                            val isCloudChat = cloudStream || isCloudConversation(conversationId)
+                            val anyAt = lastAnyFrame.get()
+                            // Only force a blind silent refresh on cloud when the cloud summary stream itself is
+                            // offline AND zero gRPC frames (not even heartbeats) arrived for 90s (long VM commands like
+                            // Blender or apt-get routinely run 45-60s; when cloudSyncHealthy is true, watchdog below
+                            // detects turn completion in ~9s without interrupting running tools).
+                            if (isCloudChat && !cloudSyncHealthy && run.loopRunning && !trajectoryEngine.isWaitingInteraction &&
+                                store.attachmentProgress.value.isEmpty() && anyAt > 0L && now - anyAt >= 90_000L &&
+                                lastAnyFrame.get() == anyAt
                             ) {
-                                Log.w("CHAT_OPEN_DEBUG", "Refreshing silent cloud AGY chat $conversationId after ${now - frameAt}ms")
+                                Log.w("CHAT_OPEN_DEBUG", "Refreshing dead cloud AGY stream $conversationId after ${now - anyAt}ms silence")
                                 stale = true
                                 collector.cancel()
                                 break
                             }
                             val summary = _conversations.value.find { it.id == conversationId }
-                                ?.takeIf { if (it.isCloud) cloudSyncHealthy else summariesLive }
+                                ?.takeIf { if (it.isCloud || isCloudChat) cloudSyncHealthy else summariesLive }
                             val steps = trajectoryEngine.receivedStepsLength
                             // Cloud summaries can omit step_count. The stream's own total
                             // still tells us about a missing tail, even without a sidebar.
@@ -1879,7 +1978,7 @@ class AgyChatBackend(
                 val error = failure
                 val received = lastFrame.get() > 0L
                 // Compatibility for older hubs. A transport outage must not disable metadata paging.
-                if (lastFrame.get() == 0L &&
+                if (!cloudStream && lastFrame.get() == 0L &&
                     ((!established && error == null) || error is ai.antigem.data.remote.services.AgyRpcError.ServerError &&
                         error.status == com.squareup.wire.GrpcStatus.INVALID_ARGUMENT) && page.omitMetadataBounds()) continue
 
@@ -1957,14 +2056,19 @@ class AgyChatBackend(
                 ai.antigem.ui.chat.ChatPerf.note("full re-send $conversationId size=${resp.adapter.encodedSize(resp)} $steps")
             }
         }
+        val isCloud = isCloudConversation(conversationId)
         val (msgs, msgsVersion) = engineLock.withLock {
             // the chat may have been left while this frame waited: not this engine's any more
             if (!currentRead()) return@withLock null
             currentCoroutineContext().ensureActive()
             liveCommands.accept(conversationId, update, historyChunk)?.let { token ->
-                backendScope.launch(Dispatchers.IO) {
-                    agyHubClient.listBackgroundTasks(conversationId).onSuccess { tasks ->
-                        liveCommands.snapshot(conversationId, token, tasks)
+                // ListBackgroundTasks only inspects local-machine tasks; calling it on a cloud chat would
+                // wipe background tasks already reported by update.background_tasks_update.
+                if (!isCloud) {
+                    backendScope.launch(Dispatchers.IO) {
+                        agyHubClient.listBackgroundTasks(conversationId).onSuccess { tasks ->
+                            liveCommands.snapshot(conversationId, token, tasks)
+                        }
                     }
                 }
             }
@@ -1982,11 +2086,16 @@ class AgyChatBackend(
         // a compaction finished in this running chat
         if (trajectoryEngine.takeLiveCheckpoints() > 0) onCompacted(conversationId)
         trajectoryEngine.takeCheckpointsToLoad().takeIf { it.isNotEmpty() }?.let { loadCheckpointDetails(conversationId, it) }
+        trajectoryEngine.takeUserMediaStepsToLoad().takeIf { it.isNotEmpty() }?.let { loadUserMediaDetails(conversationId, it) }
+        val hasBgWork = liveCommands.commands.value.any { it.conversationId == conversationId } ||
+            _conversations.value.find { it.id == conversationId }?.notFullyIdle == true
+        val effectiveFullyIdle = trajectoryEngine.fullyIdle ||
+            (isCloud && !trajectoryEngine.isRunning && !trajectoryEngine.isWaitingInteraction && !hasBgWork)
         // a sent /compact that ended without one (stopped, failed): not compacting any more
         _compacting.value?.takeIf { it.conversationId == conversationId }?.let { c ->
             if (trajectoryEngine.isRunning) c.sawRunning = true
             // (or idle with the sent message already there: it ran while this chat was not open)
-            else if (c.sawRunning || (trajectoryEngine.fullyIdle && _optimisticSend.value?.conversationId != conversationId)) _compacting.value = null
+            else if (c.sawRunning || (effectiveFullyIdle && _optimisticSend.value?.conversationId != conversationId)) _compacting.value = null
         }
         val isLiveActive = _isStreaming.value || hasPendingSend(conversationId) ||
             _streamRun.value?.let { it.conversationId == conversationId && it.loopRunning } == true
@@ -2006,13 +2115,13 @@ class AgyChatBackend(
                 !update.main_trajectory_update?.steps_update?.steps.isNullOrEmpty()) {
                 resumeGuard.progressed(android.os.SystemClock.elapsedRealtime())
             }
-            _streamRun.value = StreamRunState(conversationId, isRunning, trajectoryEngine.fullyIdle)
-            _queueTurn.value = if (isWaiting || (!isRunning && trajectoryEngine.fullyIdle)) null
+            _streamRun.value = StreamRunState(conversationId, isRunning, effectiveFullyIdle)
+            _queueTurn.value = if (isWaiting || (!isRunning && effectiveFullyIdle)) null
             else _queueTurn.value?.takeIf { it.chat == conversationId }
                 ?: QueueTurn(conversationId, UUID.randomUUID().toString())
             val pending = _optimisticSend.value?.takeIf { it.conversationId == conversationId }
             val echoed = pending != null && trajectoryEngine.hasSeenClientTag(pending.tag)
-            if (!isRunning && !isWaiting && trajectoryEngine.fullyIdle &&
+            if (!isRunning && !isWaiting && effectiveFullyIdle &&
                 (echoed || (pending == null &&
                     previous?.let { it.conversationId == conversationId && (!it.fullyIdle || it.loopRunning) } == true))
             ) {
@@ -2029,16 +2138,21 @@ class AgyChatBackend(
                 Log.i("CHAT_OPEN_DEBUG", "AGY read restored: page=${steps?.steps?.size ?: 0}, total=${steps?.total_length ?: 0}, running=$isRunning")
             }
             recovery.finish()
-            if (historyChunk) {
-                val count = update.main_trajectory_update?.steps_update?.total_length ?: 0
-                if (count > 0 && (page.count <= 1 || page.corrected)) {
-                    _currentConversation.update { current ->
-                        if (current?.id == conversationId && current.stepCount <= page.count) current.copy(stepCount = count) else current
-                    }
-                    _conversations.update { chats ->
-                        chats.map { if (it.id == conversationId && it.stepCount <= page.count) it.copy(stepCount = count) else it }
-                    }
+            val liveCount = maxOf(
+                update.main_trajectory_update?.steps_update?.total_length ?: 0,
+                trajectoryEngine.totalStepsLength
+            )
+            if (liveCount > 0 && (isCloud || (historyChunk && (page.count <= 1 || page.corrected)))) {
+                _currentConversation.update { current ->
+                    if (current?.id == conversationId && current.stepCount < liveCount) current.copy(stepCount = liveCount) else current
                 }
+                _conversations.update { chats ->
+                    if (chats.any { it.id == conversationId && it.stepCount < liveCount }) {
+                        chats.map { if (it.id == conversationId && it.stepCount < liveCount) it.copy(stepCount = liveCount) else it }
+                    } else chats
+                }
+            }
+            if (historyChunk) {
                 adoptChatModelFromHistory(conversationId, msgs)
             }
         }
@@ -2146,6 +2260,7 @@ class AgyChatBackend(
         backendScope.launch {
             _conversations.value = _conversations.value.filter { it.id != id }
             knownDaemonCascadeIds.remove(id)
+            knownCloudCascadeIds.remove(id)
             val hubUrl = AuthPreferences.currentHubUrl
             agyHubClient.deleteCascadeTrajectory(id, hubUrl)
             if (_currentConversation.value?.id == id) {
@@ -2503,7 +2618,8 @@ class AgyChatBackend(
                             base64 = if (isImageOrAudio) (b64 ?: "") else "",
                             durationSeconds = att.durationSeconds,
                             description = att.name.ifBlank { if (att.isAudio) "Voice note" else if (att.isImage) "Image" else "Attachment" },
-                            uri = if (hostPath.isNotBlank()) hostPath else null
+                            uri = if (hostPath.isNotBlank()) hostPath else null,
+                            displayName = att.name
                         )
                     )
                 }
@@ -2802,7 +2918,7 @@ class AgyChatBackend(
             .replace(imageRegex, "")
             .replace(fileRegex, "")
             .trim()
-        if (cleanText == "Voice note" || cleanText == "Voice message") {
+        if (cleanText in setOf("Voice note", "Voice message", "Image", "Attachment")) {
             cleanText = ""
         }
 
@@ -3811,11 +3927,19 @@ class AgyChatBackend(
     private val stepsWanted = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** The first step loaded of each chat streamed (0: from its start). */
     private val loadedFrom = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Earliest step index a cloud/remote hub refused to page past, preventing infinite loadOlder restream loops. */
+    private val cappedHistoryFrom = java.util.concurrent.ConcurrentHashMap<String, Int>()
     @Volatile private var loadingOlder = false
     @Volatile private var executorHint: Pair<String, Int>? = null
     @Volatile private var ignoredPage: String? = null
 
-    override fun hasOlderHistory(id: String): Boolean = (loadedFrom[id] ?: 0) > 0
+    override fun hasOlderHistory(id: String): Boolean {
+        if (isCloudConversation(id)) return false
+        val from = loadedFrom[id] ?: 0
+        if (from <= 0) return false
+        val cap = cappedHistoryFrom[id]
+        return cap == null || from > cap
+    }
 
     /**
      * The chat on screen streams again with a bigger page of its newest steps: the engine starts over from that first
@@ -3823,13 +3947,13 @@ class AgyChatBackend(
      */
     override fun loadOlder() {
         val id = activeStreamConversationId ?: return
-        if (!hasOlderHistory(id)) return
+        if (isCloudConversation(id) || !hasOlderHistory(id)) return
         restreamPage(id, (stepsWanted[id] ?: OPEN_STEPS) + OLDER_STEPS)
     }
 
     override fun trimToNewest() {
         val id = activeStreamConversationId ?: return
-        if (ignoredPage == id) return
+        if (isCloudConversation(id) || ignoredPage == id) return
         val loadedSteps = trajectoryEngine.totalStepsLength - (loadedFrom[id] ?: 0)
         if ((stepsWanted[id] ?: OPEN_STEPS) <= OPEN_STEPS && loadedSteps <= OPEN_STEPS + OLDER_STEPS) return
         if (_messages.value.size <= TRIM_MESSAGES && loadedSteps <= OPEN_STEPS + OLDER_STEPS) return
