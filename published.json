@@ -1,18 +1,19 @@
 {
-  "version_code": 181,
-  "version_name": "3.0.1",
+  "version_code": 182,
+  "version_name": "3.0.2",
   "changelog": [
-    "Rebranded remaining UI titles to Orbital (sidebar header, Teams, notifications, document provider, onboarding, and About links)",
-    "Removed duplicate static OS splash page so tapping Orbital launches straight into the 120fps boot animation with zero flicker",
-    "Mathematically dead-centered the 4-point optical star directly on the satellite dot in both the boot animation and launcher icon"
+    "Fixed Antigravity cloud chat hangs and stale old-chat replay glitches with high-water step tracking, retriable cloud rehydration recovery, and a 35s silent-stream refresh watchdog",
+    "Fixed streaming scroll-lock race so upward flicks never snap back to the bottom",
+    "Replaced predefined random AI status phrases with a clean Antigravity-style pulsing 2x2 dot grid showing only live agent activity (Thinking, Run command, Reading/Editing file, Responding)",
+    "Upgraded launch splash to a pure native 0ms Android 12+ animated Orbital splash with smooth fade-out and zero blank screen, frozen dot, or double-splash"
   ],
   "min_supported_version_code": 2,
   "is_critical": false,
-  "published_at": "2026-12-28T06:44:22Z",
+  "published_at": "2026-12-28T15:03:18Z",
   "assets": {
-    "AntiGem-v3.0.1.apk": {
-      "size": 26527851,
-      "sha256": "75fd35dc8638ddc33c33a45a7222df6e92d82427771a8ef6f073cf69ede54dd5"
+    "AntiGem-v3.0.2.apk": {
+      "size": 26527041,
+      "sha256": "418c0c32798b28eb84b23192badaf199bfb593ef642fd2b10d540caae33effa3"
     }
   },
   "beta": {

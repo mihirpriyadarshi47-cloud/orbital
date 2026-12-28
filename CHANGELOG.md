@@ -7,6 +7,13 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 3.0.2 · 2026-12-28
+
+1. Fixed Antigravity cloud chat hangs and stale old-chat replay glitches with high-water step tracking, retriable cloud rehydration recovery, and a 35s silent-stream refresh watchdog
+2. Fixed streaming scroll-lock race so upward flicks never snap back to the bottom
+3. Replaced predefined random AI status phrases with a clean Antigravity-style pulsing 2x2 dot grid showing only live agent activity (Thinking, Run command, Reading/Editing file, Responding)
+4. Upgraded launch splash to a pure native 0ms Android 12+ animated Orbital splash with smooth fade-out and zero blank screen, frozen dot, or double-splash
+
 ## 3.0.1 · 2026-12-28
 
 1. Rebranded remaining UI titles to Orbital (sidebar header, Teams, notifications, document provider, onboarding, and About links)
