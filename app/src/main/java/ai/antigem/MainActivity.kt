@@ -221,6 +221,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as AntiGemApplication

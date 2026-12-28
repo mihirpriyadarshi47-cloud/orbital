@@ -164,66 +164,62 @@
             android:strokeColor="#EBFFFFFF"
             android:strokeWidth="0.85"
             android:strokeLineCap="round" />
-
-        <!-- Diamond-Titanium Satellite Pearl at upper-right ascending node (-0.26 rad => x=83.18, y=51.63) -->
-        <path android:pathData="M76.38,51.63a6.8,6.8 0,1 0,13.6 0a6.8,6.8 0,1 0,-13.6 0Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="83.18"
-                    android:centerY="51.63"
-                    android:gradientRadius="6.8"
-                    android:startColor="#94D2EEFF"
-                    android:endColor="#0094C5FF" />
-            </aapt:attr>
-        </path>
-
-        <!-- Crisp 4-point optical starlight glint (counter-rotated +22 deg to stay horizon-level) -->
-        <group
-            android:pivotX="83.18"
-            android:pivotY="51.63"
-            android:rotation="22">
-            <path android:pathData="M73.5,51.63 Q83.18,50.85 92.86,51.63 Q83.18,52.41 73.5,51.63Z">
-                <aapt:attr name="android:fillColor">
-                    <gradient
-                        android:type="linear"
-                        android:startX="73.5"
-                        android:startY="51.63"
-                        android:endX="92.86"
-                        android:endY="51.63">
-                        <item android:offset="0.00" android:color="#0093C5FD" />
-                        <item android:offset="0.50" android:color="#E6FFFFFF" />
-                        <item android:offset="1.00" android:color="#00C4B5FD" />
-                    </gradient>
-                </aapt:attr>
-            </path>
-            <path android:pathData="M83.18,45.0 Q83.88,51.63 83.18,58.26 Q82.48,51.63 83.18,45.0Z">
-                <aapt:attr name="android:fillColor">
-                    <gradient
-                        android:type="linear"
-                        android:startX="83.18"
-                        android:startY="45.0"
-                        android:endX="83.18"
-                        android:endY="58.26">
-                        <item android:offset="0.00" android:color="#00E0F2FE" />
-                        <item android:offset="0.50" android:color="#E0FFFFFF" />
-                        <item android:offset="1.00" android:color="#00E0F2FE" />
-                    </gradient>
-                </aapt:attr>
-            </path>
-        </group>
-
-        <!-- Precision satellite sphere -->
-        <path android:pathData="M80.33,51.63a2.85,2.85 0,1 0,5.7 0a2.85,2.85 0,1 0,-5.7 0Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="82.3"
-                    android:centerY="50.7"
-                    android:gradientRadius="3.3"
-                    android:startColor="#FFFFFFFF"
-                    android:endColor="#FF8DB6DE" />
-            </aapt:attr>
-        </path>
     </group>
+
+    <!-- Diamond-Titanium Satellite Pearl & horizon-level 4-point optical star at exact pre-rotated
+         ascending node (80.17, 40.87) so star spikes and satellite dot are mathematically dead-centered -->
+    <path android:pathData="M73.37,40.87a6.8,6.8 0,1 0,13.6 0a6.8,6.8 0,1 0,-13.6 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="80.17"
+                android:centerY="40.87"
+                android:gradientRadius="6.8"
+                android:startColor="#94D2EEFF"
+                android:endColor="#0094C5FF" />
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp horizon-level 4-point optical starlight glint centered exactly at (80.17, 40.87) -->
+    <path android:pathData="M70.49,40.87 Q80.17,40.09 89.85,40.87 Q80.17,41.65 70.49,40.87Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="70.49"
+                android:startY="40.87"
+                android:endX="89.85"
+                android:endY="40.87">
+                <item android:offset="0.00" android:color="#0093C5FD" />
+                <item android:offset="0.50" android:color="#E6FFFFFF" />
+                <item android:offset="1.00" android:color="#00C4B5FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M80.17,34.24 Q80.87,40.87 80.17,47.50 Q79.47,40.87 80.17,34.24Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="80.17"
+                android:startY="34.24"
+                android:endX="80.17"
+                android:endY="47.50">
+                <item android:offset="0.00" android:color="#00E0F2FE" />
+                <item android:offset="0.50" android:color="#E0FFFFFF" />
+                <item android:offset="1.00" android:color="#00E0F2FE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Precision satellite sphere centered identically at (80.17, 40.87) -->
+    <path android:pathData="M77.32,40.87a2.85,2.85 0,1 0,5.7 0a2.85,2.85 0,1 0,-5.7 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="79.32"
+                android:centerY="39.97"
+                android:gradientRadius="3.3"
+                android:startColor="#FFFFFFFF"
+                android:endColor="#FF8DB6DE" />
+        </aapt:attr>
+    </path>
 </vector>

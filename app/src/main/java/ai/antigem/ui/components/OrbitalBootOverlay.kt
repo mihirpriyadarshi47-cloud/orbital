@@ -139,9 +139,10 @@ fun OrbitalBootOverlay() {
             val w = size.width
             val h = size.height
             // Strictly isotropic unit scale -> planet is guaranteed 100% geometrically circular on every device!
+            // Dead-center (0.50w, 0.50h) matches Android's system splash seed so there is zero vertical jump.
             val unit = min(w, h) / 142f
             val cx = w * 0.5f
-            val cy = h * 0.45f
+            val cy = h * 0.50f
 
             // Deep AMOLED obsidian cosmic backdrop
             drawRect(
@@ -188,11 +189,12 @@ fun OrbitalBootOverlay() {
                         )
                     }
 
-                    val singGrow = sin(clamp01(t / 380f) * (PI.toFloat() * 0.5f))
+                    // Seamless handoff from splash_seed.xml: pinpoint core is already present at t=0ms
+                    val singGrow = 0.42f + 0.58f * sin(clamp01(t / 360f) * (PI.toFloat() * 0.5f))
                     val singFade = if (t > 360f) 1f - easeOutCubic((t - 360f) / 120f) else 1f
                     val sInt = (singGrow * singFade).coerceIn(0f, 1f)
                     if (sInt > 0.01f) {
-                        val sr = (12f * sInt + 2f).coerceAtLeast(1f)
+                        val sr = (11f * sInt + 2.2f).coerceAtLeast(1f)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colorStops = arrayOf(
@@ -207,7 +209,7 @@ fun OrbitalBootOverlay() {
                             center = Offset.Zero,
                             blendMode = BlendMode.Plus,
                         )
-                        drawOpticalGlint(Offset.Zero, sInt * 0.8f, 0.9f)
+                        drawOpticalGlint(Offset.Zero, (sInt * 0.85f).coerceIn(0f, 1f), 0.9f)
                     }
                 }
 
@@ -385,9 +387,10 @@ private fun DrawScope.drawOpticalGlint(center: Offset, intensity: Float, reachSc
     )
 }
 
-private fun DrawScope.drawSatelliteOrb(
+private fun DrawScope.drawSatelliteOrbWorld(
     rx: Float,
     ry: Float,
+    ringScale: Float,
     angle: Float,
     tiltDeg: Float,
     scale: Float,
@@ -395,9 +398,17 @@ private fun DrawScope.drawSatelliteOrb(
     depthFactor: Float,
     cometTrailLen: Float,
 ) {
-    val sx = rx * cos(angle)
-    val sy = ry * sin(angle)
-    val sr = (2.85f * scale * depthFactor).coerceAtLeast(0.5f)
+    val tiltRad = tiltDeg * (PI.toFloat() / 180f)
+    val cosT = cos(tiltRad)
+    val sinT = sin(tiltRad)
+    fun ringToWorld(a: Float): Offset {
+        val lx = rx * cos(a) * ringScale
+        val ly = ry * sin(a) * ringScale
+        return Offset(lx * cosT - ly * sinT, lx * sinT + ly * cosT)
+    }
+
+    val center = ringToWorld(angle)
+    val sr = (2.85f * scale * depthFactor * ringScale).coerceAtLeast(0.5f)
 
     if (cometTrailLen > 0.02f) {
         val steps = 20
@@ -413,9 +424,9 @@ private fun DrawScope.drawSatelliteOrb(
             }
             drawLine(
                 color = c,
-                start = Offset(rx * cos(a0), ry * sin(a0)),
-                end = Offset(rx * cos(a1), ry * sin(a1)),
-                strokeWidth = 3.0f * (1f - u * 0.8f) * depthFactor,
+                start = ringToWorld(a0),
+                end = ringToWorld(a1),
+                strokeWidth = 3.0f * (1f - u * 0.8f) * depthFactor * ringScale,
                 cap = StrokeCap.Round,
                 blendMode = BlendMode.Plus,
             )
@@ -430,22 +441,19 @@ private fun DrawScope.drawSatelliteOrb(
                 0.5f to Color(0xFF94C5FF).copy(alpha = (0.14f * clamp01(scale)).coerceIn(0f, 1f)),
                 1.0f to Color.Transparent,
             ),
-            center = Offset(sx, sy),
+            center = center,
             radius = haloR,
         ),
         radius = haloR,
-        center = Offset(sx, sy),
+        center = center,
     )
 
+    // Draw horizon-level 4-point optical star directly at the exact same world-space center as the dot
     if (glint > 0.02f) {
-        withTransform({
-            translate(left = sx, top = sy)
-            rotate(degrees = -tiltDeg, pivot = Offset.Zero)
-        }) {
-            drawOpticalGlint(Offset.Zero, glint, 0.78f * scale * depthFactor)
-        }
+        drawOpticalGlint(center, glint, 0.78f * scale * depthFactor * ringScale)
     }
 
+    // Precision satellite dot centered identically on `center`
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
@@ -453,11 +461,11 @@ private fun DrawScope.drawSatelliteOrb(
                 0.6f to Color(0xFFE4F3FF),
                 1.0f to Color(0xFF8DB6DE),
             ),
-            center = Offset(sx - sr * 0.3f, sy - sr * 0.3f),
+            center = Offset(center.x - sr * 0.25f, center.y - sr * 0.25f),
             radius = (sr * 1.15f).coerceAtLeast(1f),
         ),
         radius = sr,
-        center = Offset(sx, sy),
+        center = center,
     )
 }
 
@@ -605,10 +613,9 @@ private fun DrawScope.drawOrbitalCinemaCore(
                     size = Size(rx * 2f, ry * 2f),
                     style = Stroke(width = 1.6f, cap = StrokeCap.Round),
                 )
-
-                if (satScale > 0.02f && satBehindPlanet) {
-                    drawSatelliteOrb(rx, ry, satAngle, ringTiltDeg, satScale, satGlint * 0.3f, depthFactor, cometTrailLen * 0.7f)
-                }
+            }
+            if (satScale > 0.02f && satBehindPlanet) {
+                drawSatelliteOrbWorld(rx, ry, ringScale, satAngle, ringTiltDeg, satScale, satGlint * 0.3f, depthFactor, cometTrailLen * 0.7f)
             }
         }
 
@@ -781,10 +788,10 @@ private fun DrawScope.drawOrbitalCinemaCore(
                     )
                 }
             }
+        }
 
-            if (satScale > 0.02f && !satBehindPlanet) {
-                drawSatelliteOrb(rx, ry, satAngle, ringTiltDeg, satScale, satGlint, depthFactor, cometTrailLen)
-            }
+        if (satScale > 0.02f && !satBehindPlanet) {
+            drawSatelliteOrbWorld(rx, ry, ringScale, satAngle, ringTiltDeg, satScale, satGlint, depthFactor, cometTrailLen)
         }
     }
 }

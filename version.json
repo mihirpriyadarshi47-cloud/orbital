@@ -1,11 +1,11 @@
 {
-  "version_code": 180,
-  "version_name": "3.0.0",
+  "version_code": 181,
+  "version_name": "3.0.1",
   "min_supported_version_code": 2,
   "changelog": [
-    "Initial Orbital v3.0.0 custom release (package ID ai.orbital) with bespoke Obsidian Titanium icon and 120fps cinematic boot splash",
-    "Configured in-app auto-updates directly from the Orbital GitHub release feed",
-    "Includes all upstream v3 improvements: Codex subagents, context & prompt cache visibility, Termux mirror selector, enhanced Antigravity recovery, and full backup/restore relocation"
+    "Rebranded remaining UI titles to Orbital (sidebar header, Teams, notifications, document provider, onboarding, and About links)",
+    "Removed duplicate static OS splash page so tapping Orbital launches straight into the 120fps boot animation with zero flicker",
+    "Mathematically dead-centered the 4-point optical star directly on the satellite dot in both the boot animation and launcher icon"
   ],
   "is_critical": false,
   "beta": {
