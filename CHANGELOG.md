@@ -7,6 +7,12 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 3.0.1 · 2026-12-28
+
+1. Rebranded remaining UI titles to Orbital (sidebar header, Teams, notifications, document provider, onboarding, and About links)
+2. Removed duplicate static OS splash page so tapping Orbital launches straight into the 120fps boot animation with zero flicker
+3. Mathematically dead-centered the 4-point optical star directly on the satellite dot in both the boot animation and launcher icon
+
 ## 3.0.0 · 2026-12-28
 
 1. Initial Orbital v3.0.0 custom release (package ID ai.orbital) with bespoke Obsidian Titanium icon and 120fps cinematic boot splash

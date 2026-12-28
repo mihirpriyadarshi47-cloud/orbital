@@ -1,18 +1,18 @@
 {
-  "version_code": 180,
-  "version_name": "3.0.0",
+  "version_code": 181,
+  "version_name": "3.0.1",
   "changelog": [
-    "Initial Orbital v3.0.0 custom release (package ID ai.orbital) with bespoke Obsidian Titanium icon and 120fps cinematic boot splash",
-    "Configured in-app auto-updates directly from the Orbital GitHub release feed",
-    "Includes all upstream v3 improvements: Codex subagents, context & prompt cache visibility, Termux mirror selector, enhanced Antigravity recovery, and full backup/restore relocation"
+    "Rebranded remaining UI titles to Orbital (sidebar header, Teams, notifications, document provider, onboarding, and About links)",
+    "Removed duplicate static OS splash page so tapping Orbital launches straight into the 120fps boot animation with zero flicker",
+    "Mathematically dead-centered the 4-point optical star directly on the satellite dot in both the boot animation and launcher icon"
   ],
   "min_supported_version_code": 2,
   "is_critical": false,
-  "published_at": "2026-12-28T05:01:09Z",
+  "published_at": "2026-12-28T06:44:22Z",
   "assets": {
-    "AntiGem-v3.0.0.apk": {
-      "size": 26537744,
-      "sha256": "2e11655a2d136ddae01285b07a488046ed2fa7f46917fff2afeb07bd7551745d"
+    "AntiGem-v3.0.1.apk": {
+      "size": 26527851,
+      "sha256": "75fd35dc8638ddc33c33a45a7222df6e92d82427771a8ef6f073cf69ede54dd5"
     }
   },
   "beta": {
