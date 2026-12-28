@@ -18,7 +18,8 @@ from release_version import release
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SUFFIXES = ("", "-chroot", "-x86_64")
+# Fork targets arm64 release APK only for faster CI. Add "-chroot", "-x86_64" if enabling all 3 variants.
+SUFFIXES = ("",)
 
 
 def read(path):

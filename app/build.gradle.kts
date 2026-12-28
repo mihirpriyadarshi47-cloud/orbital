@@ -3,6 +3,7 @@ import ai.antigem.build.StrictJson
 import ai.antigem.guide.GuideWriter
 import com.android.build.api.variant.ResValue
 import java.security.MessageDigest
+import java.util.Properties
 
 // The highest version_code determines the build, the bridge version and the release assets.
 // ReleaseConfig validates the current file. CheckVersionJsonTask also checks its history.
@@ -111,10 +112,19 @@ android {
 
     signingConfigs {
         create("release") {
+            val localPropsFile = rootProject.file("local.properties")
+            val localProps = Properties().apply {
+                if (localPropsFile.exists()) localPropsFile.inputStream().use(::load)
+            }
+            fun signingProp(envKey: String, propKey: String): String =
+                System.getenv(envKey)?.takeIf { it.isNotBlank() }
+                    ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+                    ?: ""
+
             storeFile = file("release.jks")
-            storePassword = "123456"
-            keyAlias = "antigem"
-            keyPassword = "123456"
+            storePassword = signingProp("RELEASE_STORE_PASSWORD", "release.storePassword")
+            keyAlias = signingProp("RELEASE_KEY_ALIAS", "release.keyAlias")
+            keyPassword = signingProp("RELEASE_KEY_PASSWORD", "release.keyPassword")
         }
     }
 

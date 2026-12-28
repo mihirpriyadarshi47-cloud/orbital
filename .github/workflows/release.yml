@@ -12,6 +12,8 @@ permissions:
   contents: write
 
 env:
+  CUSTOM_APP_ID: ai.orbital
+  CUSTOM_APP_NAME: Orbital
   ALPHA_APP_ID: ai.antialp
   ALPHA_APP_NAME: Alpha
 
@@ -58,15 +60,19 @@ jobs:
           if [ "$CHANNEL" = "alpha" ]; then
             echo "app_id=$ALPHA_APP_ID" >> "$GITHUB_OUTPUT"
             echo "app_name=$ALPHA_APP_NAME" >> "$GITHUB_OUTPUT"
-            CHANGELOG="> **Alpha is for testing only.** For everyday use, [download the latest stable AntiGem release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
+            CHANGELOG="> **Alpha is for testing only.** For everyday use, [download the latest stable $CUSTOM_APP_NAME release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
           >
-          > This preview can crash or lose data. It installs alongside AntiGem as **$ALPHA_APP_NAME** with a different package ID (\`$ALPHA_APP_ID\`). It keeps separate app data and receives only alpha updates.
+          > This preview can crash or lose data. It installs alongside $CUSTOM_APP_NAME as **$ALPHA_APP_NAME** with a different package ID (\`$ALPHA_APP_ID\`). It keeps separate app data and receives only alpha updates.
 
           $CHANGELOG"
-          elif [ "$CHANNEL" = "beta" ]; then
-            CHANGELOG="This beta installs over the stable app and keeps your data. While running this beta, you must update to continue when AntiGem finds a newer beta or stable release. Wait for the next stable release to switch back without losing data.
+          else
+            echo "app_id=$CUSTOM_APP_ID" >> "$GITHUB_OUTPUT"
+            echo "app_name=$CUSTOM_APP_NAME" >> "$GITHUB_OUTPUT"
+            if [ "$CHANNEL" = "beta" ]; then
+              CHANGELOG="This beta installs over the stable $CUSTOM_APP_NAME app and keeps your data. While running this beta, you must update to continue when $CUSTOM_APP_NAME finds a newer beta or stable release. Wait for the next stable release to switch back without losing data.
 
           $CHANGELOG"
+            fi
           fi
           {
             if [ "$CHANNEL" = "stable" ]; then
@@ -84,48 +90,52 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      # The APKs download the Network Interceptor engine of netcap/release.json's version from its own release,
-      # netcap-v<version>. This publishes it the first time (built here), or checks that netcap didn't change without
-      # a version bump, and writes the published files' SHA-256 into netcap/release.json for the APK build below.
-      - name: Publish or check the Network Interceptor engine
+      # Pin the upstream Network Interceptor engine hashes matching app/build.gradle.kts (netcapUrl -> antigem/antigem)
+      # so fresh forks never fail trying to rebuild/publish netcap or mismatch SHA-256 on download.
+      - name: Pin the Network Interceptor engine from upstream
         env:
           GH_TOKEN: ${{ github.token }}
-          NETCAP_REPO: ${{ github.repository }}
-        run: bash scripts/netcap_release/netcap_release.sh ci
+          NETCAP_REPO: antigem/antigem
+        run: bash scripts/netcap_release/netcap_release.sh pin
 
       - name: Restore Keystore from Secret
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "Error: RELEASE_KEYSTORE_BASE64 secret is missing in GitHub repository settings."
-            exit 1
-          fi
+          for var in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "Error: $var secret is missing in GitHub repository settings."
+              exit 1
+            fi
+          done
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/release.jks
 
-      - name: Build release APKs and save their R8 mappings
+      - name: Build release APK (arm64) and save R8 mapping
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           APP_ID: ${{ steps.version.outputs.app_id }}
           APP_NAME: ${{ steps.version.outputs.app_name }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew scripts/build_all_apks.sh
           identity=()
           if [[ -n "$APP_ID" ]]; then identity+=(--app-id "$APP_ID"); fi
           if [[ -n "$APP_NAME" ]]; then identity+=(--app-name "$APP_NAME"); fi
 
-          # All three builds write the same mapping.txt. Save each before starting the next build.
           mapping=app/build/outputs/mapping/release/mapping.txt
           ./scripts/build_all_apks.sh --release "${identity[@]}"
           zip -j "output/AntiGem-${RELEASE_TAG}-mapping.zip" "$mapping"
-          # Snapshot the standard APK's guide before the other builds reuse the output directory.
           python3 scripts/publish_app_guide.py
-
-          ./scripts/build_all_apks.sh --release --chroot "${identity[@]}"
-          zip -j "output/AntiGem-${RELEASE_TAG}-chroot-mapping.zip" "$mapping"
-
-          ./scripts/build_all_apks.sh --release --x86_64 "${identity[@]}"
-          zip -j "output/AntiGem-${RELEASE_TAG}-x86_64-mapping.zip" "$mapping"
+          # To also build chroot and x86_64 variants later, uncomment below and add "-chroot", "-x86_64" to SUFFIXES in scripts/publish_updates.py:
+          # ./scripts/build_all_apks.sh --release --chroot "${identity[@]}"
+          # zip -j "output/AntiGem-${RELEASE_TAG}-chroot-mapping.zip" "$mapping"
+          # ./scripts/build_all_apks.sh --release --x86_64 "${identity[@]}"
+          # zip -j "output/AntiGem-${RELEASE_TAG}-x86_64-mapping.zip" "$mapping"
 
       - name: Remove Keystore
         if: always()

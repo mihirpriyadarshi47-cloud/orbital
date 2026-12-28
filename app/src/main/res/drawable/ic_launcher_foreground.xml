@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AntiGem "Prism" mark: a cut gem whose crown floats above its base, with a line of light in the gap.
-     108-unit adaptive-icon canvas (visible 18..90). Also the still splash before Android 12.
-     The same shapes, animated, are in splash_prism_animated.xml. -->
+<!-- Orbital mark: Obsidian Titanium planet (R=21) hugged by a tight -22 deg sculpted platinum-prism
+     orbital blade (rx=30.2, ry=9.2) and a diamond-titanium satellite pearl with optical starlight glint.
+     108-unit adaptive-icon canvas (visible safe zone 18..90). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -9,80 +9,221 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Glow around the seam: a circle squashed into an ellipse -->
+    <!-- Whisper-soft upper-left lunar backlight -->
+    <path android:pathData="M16,50a34,34 0,1 0,68 0a34,34 0,1 0,-68 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="45"
+                android:centerY="44"
+                android:gradientRadius="34"
+                android:startColor="#33AFDCFF"
+                android:endColor="#0006080D" />
+        </aapt:attr>
+    </path>
+
+    <!-- Back half of tight brushed-titanium orbital ring (passes cleanly behind planet) -->
     <group
         android:pivotX="54"
-        android:pivotY="47.5"
-        android:scaleY="0.25">
-        <path android:pathData="M26,47.5a28,28 0,1 0,56 0a28,28 0,1 0,-56 0Z">
-            <aapt:attr name="android:fillColor">
+        android:pivotY="54"
+        android:rotation="-22">
+        <path
+            android:pathData="M23.8,54 A30.2,9.2 0,0 1,84.2 54"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
                 <gradient
-                    android:type="radial"
-                    android:centerX="54"
-                    android:centerY="47.5"
-                    android:gradientRadius="28"
-                    android:startColor="#809FD8FF"
-                    android:endColor="#009FD8FF" />
+                    android:type="linear"
+                    android:startX="23.8"
+                    android:startY="44.8"
+                    android:endX="84.2"
+                    android:endY="44.8">
+                    <item android:offset="0.00" android:color="#ADA8B8D0" />
+                    <item android:offset="0.35" android:color="#3D64748B" />
+                    <item android:offset="0.65" android:color="#3D64748B" />
+                    <item android:offset="1.00" android:color="#C7CDE0F5" />
+                </gradient>
             </aapt:attr>
         </path>
     </group>
 
-    <!-- Crown (floats above the base) -->
-    <path android:fillColor="#FFC9D1DC" android:pathData="M41,33L67,33L77,45L31,45Z" />
-    <path android:fillColor="#FFD3DAE4" android:pathData="M41,33L31,45L47.5,45Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M41,33L54,33L47.5,45Z" />
-    <path android:fillColor="#FFE8EDF3" android:pathData="M54,33L47.5,45L60.5,45Z" />
-    <path android:fillColor="#FFAFB9C8" android:pathData="M54,33L67,33L60.5,45Z" />
-    <path android:fillColor="#FF808C9E" android:pathData="M67,33L60.5,45L77,45Z" />
-    <path android:pathData="M41,33L67,33L77,45L31,45Z">
+    <!-- Velvety Obsidian-Ceramic Titanium Planet Sphere (R=21) -->
+    <path android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="33" android:endX="0" android:endY="42"
-                android:startColor="#2EFFFFFF" android:endColor="#00FFFFFF" />
+            <gradient
+                android:type="radial"
+                android:centerX="45.5"
+                android:centerY="44.5"
+                android:gradientRadius="28"
+                android:startColor="#FF4E5D76"
+                android:endColor="#FF090C12" />
         </aapt:attr>
     </path>
-    <path android:pathData="M41,33L67,33L77,45L31,45Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="38" android:endX="0" android:endY="45"
-                android:startColor="#009FD8FF" android:endColor="#619FD8FF" />
-        </aapt:attr>
-    </path>
+
+    <!-- Satin hardware dome highlight & subtle lower prism bounce clipped cleanly inside sphere -->
+    <group>
+        <clip-path android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z" />
+
+        <path android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="44.5"
+                    android:centerY="43.5"
+                    android:gradientRadius="20"
+                    android:startColor="#47E8F4FF"
+                    android:endColor="#000A0C12" />
+            </aapt:attr>
+        </path>
+
+        <!-- Smooth tapered lunar horizon crescent along upper-left limb -->
+        <path android:pathData="M34.5,61.6 A20.85,20.85 0,0 1,64.8 36.1 A19.4,19.4 0,0 0,34.5 61.6Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="33"
+                    android:startY="46"
+                    android:endX="62"
+                    android:endY="33">
+                    <item android:offset="0.00" android:color="#FFA5D8FF" />
+                    <item android:offset="0.45" android:color="#FFFFFFFF" />
+                    <item android:offset="0.82" android:color="#FFDCEBFF" />
+                    <item android:offset="1.00" android:color="#4DA5C8F0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Subtle prism light bounce on lower obsidian belly -->
+        <path android:pathData="M39,46a17,17 0,1 0,34 0a17,17 0,1 0,-34 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="58"
+                    android:centerY="65"
+                    android:gradientRadius="17"
+                    android:startColor="#2E7DD3FC"
+                    android:endColor="#00000000" />
+            </aapt:attr>
+        </path>
+
+        <!-- Tactile cast shadow directly beneath front orbital blade -->
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-22">
+            <path
+                android:pathData="M84.2,55.8 A30.2,9.2 0,0 1,23.8 55.8"
+                android:strokeColor="#D9020408"
+                android:strokeWidth="5.2"
+                android:strokeLineCap="round" />
+        </group>
+    </group>
+
+    <!-- Precision hairline outer sphere bezel -->
     <path
-        android:pathData="M41,33L67,33"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.65"
-        android:strokeWidth="0.8"
-        android:strokeLineCap="round" />
+        android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z"
+        android:strokeColor="#26C8DAF2"
+        android:strokeWidth="0.6" />
 
-    <!-- Pavilion (the base) -->
-    <path android:fillColor="#FF8893A5" android:pathData="M31,50L77,50L54,75Z" />
-    <path android:fillColor="#FF9AA5B6" android:pathData="M31,50L47.5,50L54,75Z" />
-    <path android:fillColor="#FFDCE2EA" android:pathData="M47.5,50L54,50L54,75Z" />
-    <path android:fillColor="#FF69748A" android:pathData="M54,50L60.5,50L54,75Z" />
-    <path android:fillColor="#FF3E4757" android:pathData="M60.5,50L77,50L54,75Z" />
-    <path android:pathData="M31,50L77,50L54,75Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="50" android:endX="0" android:endY="75"
-                android:startColor="#00000000" android:endColor="#47000000" />
-        </aapt:attr>
-    </path>
-    <path android:pathData="M31,50L77,50L54,75Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="50" android:endX="0" android:endY="58"
-                android:startColor="#619FD8FF" android:endColor="#009FD8FF" />
-        </aapt:attr>
-    </path>
+    <!-- Front sculpted brushed-platinum orbital blade with jewel-like prism refraction -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-22">
 
-    <!-- The seam of light in the gap -->
-    <path android:pathData="M29.6,46.9H78.4A0.6,0.6 0,0 1,78.4 48.1H29.6A0.6,0.6 0,0 1,29.6 46.9Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="29" android:startY="47.5" android:endX="79" android:endY="47.5">
-                <item android:offset="0" android:color="#005EE7FF" />
-                <item android:offset="0.2" android:color="#FF5EE7FF" />
-                <item android:offset="0.4" android:color="#FFFFFFFF" />
-                <item android:offset="0.6" android:color="#FFC79BFF" />
-                <item android:offset="0.8" android:color="#FFFFB86B" />
-                <item android:offset="1" android:color="#00FFB86B" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        <!-- Soft localized blade aura -->
+        <path
+            android:pathData="M84.2,54 A30.2,9.2 0,0 1,23.8 54"
+            android:strokeColor="#369FD8FF"
+            android:strokeWidth="4.6"
+            android:strokeLineCap="round" />
+
+        <!-- Sculpted tapered metallic-prism front blade -->
+        <path
+            android:pathData="M23.8,54 A30.2,10.6 0,0 0,84.2 54 A30.2,7.3 0,0 1,23.8 54Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="23.8"
+                    android:startY="60"
+                    android:endX="84.2"
+                    android:endY="60">
+                    <item android:offset="0.00" android:color="#FFB8C9E0" />
+                    <item android:offset="0.22" android:color="#FF5EE7FF" />
+                    <item android:offset="0.48" android:color="#FFFFFFFF" />
+                    <item android:offset="0.72" android:color="#FFC4A5FF" />
+                    <item android:offset="0.88" android:color="#FFFFC880" />
+                    <item android:offset="1.00" android:color="#FFD7E2F0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Knife-edge diamond white upper specular ridge -->
+        <path
+            android:pathData="M83.2,54.2 A30.2,8.6 0,0 1,24.8 54.2"
+            android:strokeColor="#EBFFFFFF"
+            android:strokeWidth="0.85"
+            android:strokeLineCap="round" />
+
+        <!-- Diamond-Titanium Satellite Pearl at upper-right ascending node (-0.26 rad => x=83.18, y=51.63) -->
+        <path android:pathData="M76.38,51.63a6.8,6.8 0,1 0,13.6 0a6.8,6.8 0,1 0,-13.6 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="83.18"
+                    android:centerY="51.63"
+                    android:gradientRadius="6.8"
+                    android:startColor="#94D2EEFF"
+                    android:endColor="#0094C5FF" />
+            </aapt:attr>
+        </path>
+
+        <!-- Crisp 4-point optical starlight glint (counter-rotated +22 deg to stay horizon-level) -->
+        <group
+            android:pivotX="83.18"
+            android:pivotY="51.63"
+            android:rotation="22">
+            <path android:pathData="M73.5,51.63 Q83.18,50.85 92.86,51.63 Q83.18,52.41 73.5,51.63Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="73.5"
+                        android:startY="51.63"
+                        android:endX="92.86"
+                        android:endY="51.63">
+                        <item android:offset="0.00" android:color="#0093C5FD" />
+                        <item android:offset="0.50" android:color="#E6FFFFFF" />
+                        <item android:offset="1.00" android:color="#00C4B5FD" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:pathData="M83.18,45.0 Q83.88,51.63 83.18,58.26 Q82.48,51.63 83.18,45.0Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="83.18"
+                        android:startY="45.0"
+                        android:endX="83.18"
+                        android:endY="58.26">
+                        <item android:offset="0.00" android:color="#00E0F2FE" />
+                        <item android:offset="0.50" android:color="#E0FFFFFF" />
+                        <item android:offset="1.00" android:color="#00E0F2FE" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+
+        <!-- Precision satellite sphere -->
+        <path android:pathData="M80.33,51.63a2.85,2.85 0,1 0,5.7 0a2.85,2.85 0,1 0,-5.7 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="82.3"
+                    android:centerY="50.7"
+                    android:gradientRadius="3.3"
+                    android:startColor="#FFFFFFFF"
+                    android:endColor="#FF8DB6DE" />
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

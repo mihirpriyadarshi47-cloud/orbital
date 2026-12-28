@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-private const val FEED = "https://raw.githubusercontent.com/antigem/antigem/main/published.json"
+private const val FEED = "https://raw.githubusercontent.com/mihirpriyadarshi47-cloud/orbital/main/published.json"
 private val versionPattern = Regex("""[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|alpha)\.[1-9][0-9]*)?""")
 private val shaPattern = Regex("[a-f0-9]{64}")
 private val json = Json { ignoreUnknownKeys = true }
@@ -44,7 +44,7 @@ class PublishedApk internal constructor(version: String, suffix: String, val siz
         require(size in 1..Int.MAX_VALUE.toLong() && shaPattern.matches(sha256))
     }
 
-    val url = "https://github.com/antigem/antigem/releases/download/v$version/AntiGem-v$version$suffix.apk"
+    val url = "https://github.com/mihirpriyadarshi47-cloud/orbital/releases/download/v$version/AntiGem-v$version$suffix.apk"
 
     internal suspend fun copyVerified(input: InputStream, output: OutputStream, progress: suspend (Long) -> Unit) {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -124,7 +124,7 @@ internal class PublishedUpdates(
         if (latest != null) return latest
         require(versionPattern.matches(installedName))
         val tag = "v$installedName"
-        val release = json.decodeFromJsonElement<Tag>(read("https://api.github.com/repos/antigem/antigem/releases/tags/$tag"))
+        val release = json.decodeFromJsonElement<Tag>(read("https://api.github.com/repos/mihirpriyadarshi47-cloud/orbital/releases/tags/$tag"))
         val asset = release.assets.singleOrNull { it.name == "AntiGem-$tag-chroot.apk" }
         if (release.draft || release.tag != tag || asset == null || asset.state != "uploaded" ||
             !asset.digest.orEmpty().startsWith("sha256:")) {
