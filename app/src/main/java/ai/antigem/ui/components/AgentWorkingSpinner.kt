@@ -1,189 +1,187 @@
 package ai.antigem.ui.components
 
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
+import ai.antigem.i18n.L
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import ai.antigem.i18n.L
-import ai.antigem.i18n.LocalLanguageVersion
-
-// The "working" row of the Claude Code VS Code extension: a pulsing star glyph and a playful verb that is "decoded"
-// in with a running cursor. Same glyphs, verbs and timings as the extension.
-
-private val GLYPHS = listOf("·", "✢", "*", "✶", "✻", "✽").let { it + it.reversed() }
-
-private val VERBS get() = listOf(
-    L.components.agentWorkingSpinner.accomplishing, L.components.agentWorkingSpinner.actioning, L.components.agentWorkingSpinner.actualizing, L.components.agentWorkingSpinner.baking, L.components.agentWorkingSpinner.booping, L.components.agentWorkingSpinner.brewing, L.components.agentWorkingSpinner.calculating, L.components.agentWorkingSpinner.cerebrating,
-    L.components.agentWorkingSpinner.channeling, L.components.agentWorkingSpinner.churning, L.components.agentWorkingSpinner.clauding, L.components.agentWorkingSpinner.coalescing, L.components.agentWorkingSpinner.cogitating, L.components.agentWorkingSpinner.computing, L.components.agentWorkingSpinner.combobulating, L.components.agentWorkingSpinner.concocting,
-    L.components.agentWorkingSpinner.considering, L.components.agentWorkingSpinner.contemplating, L.components.agentWorkingSpinner.cooking, L.components.agentWorkingSpinner.crafting, L.components.agentWorkingSpinner.creating, L.components.agentWorkingSpinner.crunching, L.components.agentWorkingSpinner.deciphering, L.components.agentWorkingSpinner.deliberating,
-    L.components.agentWorkingSpinner.determining, L.components.agentWorkingSpinner.discombobulating, L.components.agentWorkingSpinner.doing, L.components.agentWorkingSpinner.effecting, L.components.agentWorkingSpinner.elucidating, L.components.agentWorkingSpinner.enchanting, L.components.agentWorkingSpinner.envisioning, L.components.agentWorkingSpinner.finagling,
-    L.components.agentWorkingSpinner.flibbertigibbeting, L.components.agentWorkingSpinner.forging, L.components.agentWorkingSpinner.forming, L.components.agentWorkingSpinner.frolicking, L.components.agentWorkingSpinner.generating, L.components.agentWorkingSpinner.germinating, L.components.agentWorkingSpinner.hatching, L.components.agentWorkingSpinner.herding,
-    L.components.agentWorkingSpinner.honking, L.components.agentWorkingSpinner.ideating, L.components.agentWorkingSpinner.imagining, L.components.agentWorkingSpinner.incubating, L.components.agentWorkingSpinner.inferring, L.components.agentWorkingSpinner.manifesting, L.components.agentWorkingSpinner.marinating, L.components.agentWorkingSpinner.meandering,
-    L.components.agentWorkingSpinner.moseying, L.components.agentWorkingSpinner.mulling, L.components.agentWorkingSpinner.mustering, L.components.agentWorkingSpinner.musing, L.components.agentWorkingSpinner.noodling, L.components.agentWorkingSpinner.percolating, L.components.agentWorkingSpinner.perusing, L.components.agentWorkingSpinner.philosophizing,
-    L.components.agentWorkingSpinner.pontificating, L.components.agentWorkingSpinner.pondering, L.components.agentWorkingSpinner.processing, L.components.agentWorkingSpinner.puttering, L.components.agentWorkingSpinner.puzzling, L.components.agentWorkingSpinner.reticulating, L.components.agentWorkingSpinner.ruminating, L.components.agentWorkingSpinner.schlepping,
-    L.components.agentWorkingSpinner.shimmying, L.components.agentWorkingSpinner.simmering, L.components.agentWorkingSpinner.smooshing, L.components.agentWorkingSpinner.spelunking, L.components.agentWorkingSpinner.spinning, L.components.agentWorkingSpinner.stewing, L.components.agentWorkingSpinner.sussing, L.components.agentWorkingSpinner.synthesizing, L.common.thinking,
-    L.components.agentWorkingSpinner.tinkering, L.components.agentWorkingSpinner.transmuting, L.components.agentWorkingSpinner.unfurling, L.components.agentWorkingSpinner.unraveling, L.components.agentWorkingSpinner.vibing, L.components.agentWorkingSpinner.wandering, L.components.agentWorkingSpinner.whirring, L.components.agentWorkingSpinner.wibbling, L.components.agentWorkingSpinner.working,
-    L.components.agentWorkingSpinner.wrangling
-)
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * The verbs one agent's working row picks from: "Clauding" only in a Claude chat, every other verb for every agent.
+ * Derives a clean, factual, Antigravity-style live activity label solely from what the agent
+ * is actually doing right now (never random/predefined filler verbs).
  */
-private fun verbsFor(claude: Boolean): List<String> =
-    if (claude) VERBS else VERBS.filter { it != L.components.agentWorkingSpinner.clauding }
+fun deriveLiveWorkingStatus(lastMsg: ChatMessage?, compacting: Boolean): String {
+    if (compacting) return "${L.components.agentWorkingSpinner.compacting2}..."
+
+    if (lastMsg != null && lastMsg.role == MessageRole.ASSISTANT) {
+        val activeTool = lastMsg.toolCalls.lastOrNull {
+            it.status.equals("RUNNING", ignoreCase = true)
+        }
+        if (activeTool != null) {
+            return formatRunningToolStatus(activeTool)
+        }
+        if (lastMsg.isStreaming && lastMsg.content.isNotBlank()) {
+            return "Responding..."
+        }
+    }
+
+    return "${L.common.thinking}..."
+}
+
+private fun formatRunningToolStatus(tool: ToolCall): String {
+    val fileName = tool.filePath
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.substringAfterLast('/')
+        ?.substringAfterLast('\\')
+        ?.takeIf { it.isNotEmpty() }
+
+    return when (tool.toolType) {
+        ToolType.BASH -> "Run command..."
+        ToolType.VIEW_FILE -> if (fileName != null) "Reading $fileName..." else "Reading file..."
+        ToolType.EDIT_FILE -> {
+            val verb = if (tool.createdFile) "Creating" else "Editing"
+            if (fileName != null) "$verb $fileName..." else "$verb file..."
+        }
+        ToolType.LIST_DIR -> if (fileName != null) "Listing $fileName..." else "Listing files..."
+        ToolType.GREP_SEARCH -> "Searching codebase..."
+        ToolType.FIND -> "Finding files..."
+        ToolType.SEARCH_WEB -> "Searching web..."
+        ToolType.READ_URL -> "Reading page..."
+        ToolType.GENERATE_IMAGE -> "Generating image..."
+        ToolType.ASK_CHOICE -> "Waiting for input..."
+        ToolType.MATH -> "Calculating..."
+        ToolType.MCP, ToolType.SYSTEM_NOTIFICATION, ToolType.UNKNOWN -> {
+            val pretty = humanizeToolName(tool.name)
+            if (pretty.isNotEmpty()) "$pretty..." else "${L.common.thinking}..."
+        }
+    }
+}
+
+private fun humanizeToolName(rawName: String): String {
+    val cleaned = rawName.trim()
+        .removePrefix("default_api:")
+        .removePrefix("mcp_")
+        .substringAfterLast(':')
+        .substringAfterLast('.')
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    if (cleaned.isEmpty()) return ""
+    return cleaned.replaceFirstChar { it.uppercaseChar() }
+}
 
 /**
- * Room for the longest verb (or "Compacting") plus "...", in the current language: the row never changes width.
- * Worked out each time, not once: the language (and so the longest text) can change while the app runs.
- */
-private fun textWidth() = (VERBS + L.components.agentWorkingSpinner.compacting2).maxOf { it.length } + 3
-
-/**
- * The width (px) of the widest text the row can show, per text setup (density, font scale, language): the same for
- * every working row, so it is measured once for the app's life. The word style is fixed (only its color changes).
- */
-private val wordWidthCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
-
-/** The glyphs laid out, per text setup and color (a handful of entries for the app's life). */
-private val glyphLayoutCache = java.util.concurrent.ConcurrentHashMap<String, List<androidx.compose.ui.text.TextLayoutResult>>()
-
-private const val GLYPH_STEP_MS = 120L
-private const val DECODE_FRAME_MS = 40L
-/** The verb changes after 2 s, then 3 s, then every 5 s. */
-private val WORD_DELAYS_MS = longArrayOf(2_000, 3_000)
-private const val WORD_DELAY_MS = 5_000L
-
-/**
- * The agent is working.
- *
- * Built so a tick costs as little as possible: the row has one fixed size (tallest glyph, widest verb), so it
- * never re-lays out the chat around it; the animation state is read only while drawing (no recomposition or
- * layout per tick); and it draws in its own graphics layer, so only this row is repainted. Glyphs and text sit
- * on fixed baselines, so nothing moves up and down when a glyph or character comes from another font.
+ * Clean Antigravity-style live working indicator: a subtle pulsing 2x2 dot grid next to
+ * the factual activity the agent is actually performing (e.g. "Thinking...", "Run command...",
+ * "Reading ChatScreen.kt..."). Never cycles through predefined playful verbs.
  */
 @Composable
 fun AgentWorkingSpinner(
     color: Color,
     modifier: Modifier = Modifier,
     compacting: Boolean = false,
-    /** A Claude chat: "Clauding" is one of the verbs (other agents never show it). */
-    claude: Boolean = false
+    @Suppress("UNUSED_PARAMETER") claude: Boolean = false,
+    statusLabel: String? = null
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 64)
-    // a quiet status line (like VS Code's softened foreground); the accent-colored star is what draws the eye
-    val textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-    val glyphStyle = remember(color) { TextStyle(color = color, fontSize = 21.sp, fontFamily = FontFamily.Monospace) }
-    val wordStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
-    val density = LocalDensity.current
-    val language = LocalLanguageVersion.current
+    val label = statusLabel?.takeIf { it.isNotBlank() }
+        ?: if (compacting) "${L.components.agentWorkingSpinner.compacting2}..." else "${L.common.thinking}..."
 
-    // measured once per text setup for the app's life (not each time the row appears: measuring every verb took
-    // 40-90 ms whenever a turn started or the row came back on screen): every glyph, and the widest text the row can
-    // show (again when the language, the text size or the screen density changes)
-    val setup = "${density.density}|${density.fontScale}|$language"
-    val glyphLayouts = remember(measurer, glyphStyle, setup) {
-        glyphLayoutCache.getOrPut("$setup|${glyphStyle.color}") { GLYPHS.map { measurer.measure(it, glyphStyle) } }
-    }
-    val wordRef = remember(measurer, wordStyle, language) { measurer.measure(L.components.agentWorkingSpinner.compacting, wordStyle) }
-    val wordWidth = remember(measurer, wordStyle, setup) {
-        wordWidthCache.getOrPut(setup) {
-            (VERBS + L.components.agentWorkingSpinner.compacting2).maxOf { measurer.measure("$it...", wordStyle).size.width } + measurer.measure("▌", wordStyle).size.width
-        }
-    }
-    val glyphBox = remember(glyphLayouts) { glyphLayouts.maxOf { it.size.width } }
-    val gapPx = with(density) { 4.dp.roundToPx() }
-    val heightPx = maxOf(glyphLayouts.maxOf { it.size.height }, wordRef.size.height)
-    val glyphBaseline = (heightPx - glyphLayouts[GLYPHS.indexOf("✻")].size.height) / 2f + glyphLayouts[GLYPHS.indexOf("✻")].firstBaseline
-    val wordBaseline = (heightPx - wordRef.size.height) / 2f + wordRef.firstBaseline
+    val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    val dotTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f)
 
-    val glyphStep = remember { mutableIntStateOf(0) }
-    val shown = remember { mutableStateOf(" ".repeat(textWidth())) }
-    GlyphTicker(glyphStep)
-    WordDecoder(shown, compacting, language, claude)
+    val transition = rememberInfiniteTransition(label = "orbital_working_dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbital_working_phase"
+    )
 
-    Canvas(
-        modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .size(with(density) { (glyphBox + gapPx + wordWidth).toDp() }, with(density) { heightPx.toDp() })
-            .graphicsLayer()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // state is read here only: a tick redraws this layer and nothing else
-        val glyph = glyphLayouts[glyphStep.intValue]
-        drawText(glyph, topLeft = Offset((glyphBox - glyph.size.width) / 2f, glyphBaseline - glyph.firstBaseline))
-        val word = measurer.measure(shown.value, wordStyle, softWrap = false, maxLines = 1)
-        drawText(word, topLeft = Offset((glyphBox + gapPx).toFloat(), wordBaseline - word.firstBaseline))
-    }
-}
-
-@Composable
-private fun GlyphTicker(step: androidx.compose.runtime.MutableIntState) {
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(GLYPH_STEP_MS)
-            step.intValue = (step.intValue + 1) % GLYPHS.size
-        }
-    }
-}
-
-@Composable
-private fun WordDecoder(shown: androidx.compose.runtime.MutableState<String>, compacting: Boolean, language: Int, claude: Boolean) {
-    var verb by remember { mutableStateOf(verbsFor(claude).random()) }
-    val claudeNow by androidx.compose.runtime.rememberUpdatedState(claude)
-    LaunchedEffect(Unit) {
-        var changes = 0
-        while (true) {
-            delay(WORD_DELAYS_MS.getOrElse(changes) { WORD_DELAY_MS })
-            changes++
-            verb = verbsFor(claudeNow).random()
-        }
-    }
-    // a new language (or another agent): a verb it can show right away, not after the next change
-    LaunchedEffect(language, claude) { if (verb !in verbsFor(claude)) verb = verbsFor(claude).random() }
-    // A cursor runs over the old text; the three characters behind it flicker through '.' and '_' before settling.
-    LaunchedEffect(verb, compacting, language) {
-        val target = ((if (compacting) L.components.agentWorkingSpinner.compacting2 else verb) + "...").padEnd(textWidth())
-        var cursor = 0
-        while (cursor - 3 < target.length) {
-            // the old text can be shorter or longer than the new one (it was in another language): cut or pad it to
-            // the new length, so every index the cursor writes exists
-            val next = StringBuilder(shown.value.take(target.length).padEnd(target.length))
-            for (behind in 0..3) {
-                val k = cursor - behind
-                if (k < 0 || k >= target.length) continue
-                val want = target[k]
-                next.setCharAt(
-                    k,
-                    when {
-                        want == ' ' -> ' '
-                        behind == 3 -> want
-                        behind == 0 -> '▌'
-                        else -> charArrayOf('.', '_', want).random()
-                    }
+        // Minimal 2x2 pulsing dot-grid matching Antigravity's calm live-activity mark
+        Canvas(
+            modifier = Modifier
+                .size(14.dp)
+                .graphicsLayer()
+        ) {
+            val r = size.minDimension * 0.145f
+            val inset = size.minDimension * 0.28f
+            val far = size.minDimension - inset
+            val centers = arrayOf(
+                Offset(inset, inset),
+                Offset(far, inset),
+                Offset(far, far),
+                Offset(inset, far)
+            )
+            for (i in 0 until 4) {
+                val wave = (sin(phase - i * (PI.toFloat() * 0.5f)) + 1f) * 0.5f
+                val alpha = 0.25f + 0.70f * wave
+                val dotColor = if (wave > 0.72f) color.copy(alpha = alpha) else dotTint.copy(alpha = alpha)
+                drawCircle(
+                    color = dotColor,
+                    radius = r * (0.88f + 0.18f * wave),
+                    center = centers[i]
                 )
             }
-            shown.value = next.toString()
-            cursor++
-            delay(DECODE_FRAME_MS)
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            label = "orbital_working_status_text"
+        ) { text ->
+            Text(
+                text = text,
+                color = mutedText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

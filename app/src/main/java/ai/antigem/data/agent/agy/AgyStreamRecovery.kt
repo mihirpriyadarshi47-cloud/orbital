@@ -64,7 +64,9 @@ internal class AgyHistoryRequest(
                 }
             }
             if (omitMetadataBounds()) return true
-            error("The hub did not return the requested history page")
+            // Treat transient empty/incomplete cloud rehydration pages as retriable IO errors
+            // so the stream loop backs off and retries instead of permanently failing the chat.
+            throw IOException("The hub did not return the requested history page")
         }
         if (executors == null || lastExecutor >= executorTotal - 1) return false
         // A long turn can outgrow a previously valid executor hint.

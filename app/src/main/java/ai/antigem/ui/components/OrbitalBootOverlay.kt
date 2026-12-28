@@ -189,8 +189,8 @@ fun OrbitalBootOverlay() {
                         )
                     }
 
-                    // Seamless handoff from splash_seed.xml: pinpoint core is already present at t=0ms
-                    val singGrow = 0.42f + 0.58f * sin(clamp01(t / 360f) * (PI.toFloat() * 0.5f))
+                    // Clean fade-in from pure #06080D backdrop (no pre-existing dot before animation starts)
+                    val singGrow = sin(clamp01(t / 380f) * (PI.toFloat() * 0.5f))
                     val singFade = if (t > 360f) 1f - easeOutCubic((t - 360f) / 120f) else 1f
                     val sInt = (singGrow * singFade).coerceIn(0f, 1f)
                     if (sInt > 0.01f) {

@@ -200,6 +200,11 @@ abstract class TrajectoryProcessor(
     private var pendingFrom: Int? = null
     private var waitingForPrompt = false
     private var latestEcho: ChatTurn.User? = null
+    // Highest confirmed step count seen for the current conversation (prevents stale cloud rehydration snapshots
+    // from wiping a newer response and flashing older chat state back onto screen).
+    @Volatile private var highWaterStepCount: Int = 0
+
+    fun hasLiveTranscript(): Boolean = completedTurns.isNotEmpty() || activeStepsMap.isNotEmpty()
 
     /** Last frame's `fully_idle`: nothing (model, subagents, background work) is running in the conversation. */
     var fullyIdle: Boolean = true
@@ -429,6 +434,7 @@ abstract class TrajectoryProcessor(
         pendingFrom = null
         waitingForPrompt = false
         latestEcho = null
+        highWaterStepCount = 0
         messageCache = java.util.IdentityHashMap()
         firstSeenAt.clear()
         hiddenBelow = 0
@@ -493,6 +499,7 @@ abstract class TrajectoryProcessor(
     /** The next page after a successful explicit rewind can legitimately predate the echo. */
     fun allowRewind() {
         latestEcho = null
+        highWaterStepCount = 0
         pendingUserTurn = null
         pendingFrom = null
         waitingForPrompt = false
@@ -530,23 +537,31 @@ abstract class TrajectoryProcessor(
      * Ingests typed protobuf updates directly from Square Wire StreamAgentStateUpdates. The turns are not built here:
      * the caller makes the messages right after ([toChatMessages] builds them), so each frame builds them once.
      */
-    fun ingestAgentStateUpdate(update: AgentStateUpdate, initialPage: Boolean = false) {
+    fun ingestAgentStateUpdate(update: AgentStateUpdate, initialPage: Boolean = false): Boolean {
         val convId = update.conversation_id.takeIf { it.isNotBlank() }
         val trajId = update.trajectory_id.takeIf { it.isNotBlank() }
         val status = update.status
-        if (convId != null && conversationId.isNotBlank() && convId != conversationId) return
+        if (convId != null && conversationId.isNotBlank() && convId != conversationId) return false
         val stepsUpdate = update.main_trajectory_update?.steps_update
         val effectiveSteps = stepsUpdate?.steps ?: emptyList()
         val effectiveIndices = stepsUpdate?.indices?.takeIf { it.isNotEmpty() } ?: effectiveSteps.indices.toList()
         val totalLength = stepsUpdate?.total_length ?: effectiveSteps.size
         val fullReplay = effectiveSteps.isNotEmpty() && effectiveSteps.size == totalLength &&
             effectiveIndices.size == totalLength && effectiveIndices.indices.all { effectiveIndices[it] == it }
-        // Rehydrating an old cloud chat can replay its pre-send snapshot after the
-        // tagged echo. Discard the old status and counts along with that page.
-        if (trajId != null && trajectoryId.isNotEmpty() && trajectoryId != trajId) latestEcho = null
-        latestEcho?.let { echo ->
-            if ((initialPage || fullReplay) && stepsUpdate != null && totalLength <= echo.stepIndex) return
+        // Rehydrating an old cloud chat can replay a stale pre-send or pre-response snapshot
+        // (even across a cloud worker trajectory_id swap). Discard regressive snapshots before
+        // touching latestEcho, status, counts, or turns so the UI never flashes older chat state.
+        val sameConv = convId == null || conversationId.isBlank() || convId == conversationId
+        if (sameConv && (initialPage || fullReplay) && stepsUpdate != null) {
+            latestEcho?.let { echo ->
+                if (totalLength <= echo.stepIndex) return false
+            }
+            if (hasLiveTranscript() && highWaterStepCount > 0) {
+                if (totalLength < highWaterStepCount) return false
+                if (effectiveSteps.isEmpty() && totalLength == 0) return false
+            }
         }
+        if (trajId != null && trajectoryId.isNotEmpty() && trajectoryId != trajId) latestEcho = null
 
         if (!convId.isNullOrBlank()) conversationId = convId
         if (!trajId.isNullOrBlank()) trajectoryId = trajId
@@ -569,6 +584,7 @@ abstract class TrajectoryProcessor(
             totalStepsLength = totalLength
             val end = if (effectiveSteps.isEmpty()) 0 else (effectiveIndices.maxOrNull() ?: -1) + 1
             receivedStepsLength = if (initialPage) end else maxOf(end, minOf(receivedStepsLength, totalLength))
+            highWaterStepCount = maxOf(highWaterStepCount, totalLength, end)
         }
         for (s in effectiveSteps) {
             s.user_input?.let { input ->
@@ -704,6 +720,7 @@ abstract class TrajectoryProcessor(
             }
         }
 
+        return true
     }
 
     private fun reconcilePrompt() {

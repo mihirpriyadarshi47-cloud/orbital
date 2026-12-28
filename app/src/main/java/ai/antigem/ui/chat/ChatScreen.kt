@@ -199,12 +199,16 @@ private fun FollowTail(
     // a jump to a prompt (prompt list / arrows) pauses following until the list is back at its end
     if (rows.isNotEmpty() && working && shouldAutoScroll() && !isUserDragging() && !PromptJumpHold.holds(listState)) {
         val end = rows.size + if (showWorkingRow) 1 else 0
-        SideEffect { listState.requestScrollToItem(end) }
+        SideEffect {
+            if (listState.canScrollForward && !listState.isScrollInProgress) {
+                listState.requestScrollToItem(end)
+            }
+        }
         // Revealing another line or expanding the footer can change the measured
         // end without another message. Observe only the edge, never frame progress.
         LaunchedEffect(listState, end) {
             snapshotFlow { listState.canScrollForward }.collect { more ->
-                if (more && shouldAutoScroll() && !isUserDragging() && !PromptJumpHold.holds(listState)) {
+                if (more && shouldAutoScroll() && !isUserDragging() && !listState.isScrollInProgress && !PromptJumpHold.holds(listState)) {
                     listState.requestScrollToItem(end)
                 }
             }
@@ -1292,6 +1296,7 @@ fun ChatScreen(
     var shouldAutoScroll by remember(convKey) { mutableStateOf(true) }
     val workContext = remember(convKey) { WorkContext { shouldAutoScroll = false } }
     var isUserDragging by remember { mutableStateOf(false) }
+    var lastUserDragEndedAt by remember { mutableStateOf(0L) }
 
     val focusCoordinator = ai.antigem.ui.components.LocalAppFocusCoordinator.current
     val chatInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -1324,6 +1329,7 @@ fun ChatScreen(
                     isUserDragging = true
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    lastUserDragEndedAt = android.os.SystemClock.uptimeMillis()
                     isUserDragging = false
                 }
             }
@@ -1354,9 +1360,10 @@ fun ChatScreen(
                     ScrollDirection.DOWN
                 } else null
 
-                // ONLY disable auto-scroll if the USER is actively dragging/swiping upwards; with TalkBack on, any upward
-                // scroll is the user's (TalkBack moves the list without a drag; following the tail only scrolls down)
-                if ((isUserDragging || talkBackScrolls) && newDir == ScrollDirection.UP) {
+                // Disable auto-scroll when the user drags OR quick-flicks upwards (including the brief
+                // post-release fling window so DragInteraction.Stop cannot race ahead of snapshotFlow).
+                val recentUserFling = (android.os.SystemClock.uptimeMillis() - lastUserDragEndedAt) < 400L
+                if ((isUserDragging || recentUserFling || talkBackScrolls) && newDir == ScrollDirection.UP) {
                     shouldAutoScroll = false
                 }
                 prevIdx = currentIndex
@@ -1365,11 +1372,10 @@ fun ChatScreen(
         }
     }
 
-    // Re-enable auto-scroll whenever the user scrolls back to the bottom. Watched as a flow, not read by the screen:
-    // a flag read here would rebuild the whole screen each time it flips while scrolling
+    // Re-enable auto-scroll whenever the user settles back at the bottom (never while dragging/flinging away).
     LaunchedEffect(listState) {
-        snapshotFlow { isAtBottomState.value }.collect { atBottom ->
-            if (atBottom) {
+        snapshotFlow { isAtBottomState.value to (isUserDragging || listState.isScrollInProgress) }.collect { (atBottom, moving) ->
+            if (atBottom && !moving) {
                 shouldAutoScroll = true
             }
         }
@@ -1413,7 +1419,9 @@ fun ChatScreen(
         if (before >= 0 && feedItems.isNotEmpty() &&
             rowMessages.count { it.role == ai.antigem.domain.model.MessageRole.USER } > before) {
             promptsAtSend = -1
-            listState.scrollToItem(feedItems.size)
+            if (shouldAutoScroll && !isUserDragging) {
+                listState.scrollToItem(feedItems.size)
+            }
         }
     }
 
@@ -3205,11 +3213,16 @@ fun ChatScreen(
                             afterRows = {
                                 if (showWorkingRow) {
                                     item(key = "working_spinner", contentType = "working_spinner") {
+                                        val isCompactingNow = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting)
+                                        val liveWorkingLabel = ai.antigem.ui.components.deriveLiveWorkingStatus(
+                                            lastMsg = lastMsg,
+                                            compacting = isCompactingNow
+                                        )
                                         ai.antigem.ui.components.AgentWorkingSpinner(
                                             color = if (isClaudeChat) ai.antigem.ui.components.ClaudeAccent else if (isOpenCodeChat) ai.antigem.ui.components.OpenCodeAccent else if (isCodexChat) ai.antigem.ui.components.CodexAccent else if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.components.LocalAccent else if (ai.antigem.ui.dsh.isDshChatOnScreen()) ai.antigem.ui.components.DshAccent else ai.antigem.ui.components.AgyAccent,
-                                            compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
-                                            // "Clauding" only in Claude chats
+                                            compacting = isCompactingNow,
                                             claude = isClaudeChat,
+                                            statusLabel = liveWorkingLabel,
                                             // leaves in the frame the reply's footer arrives, which fades in in its place
                                             modifier = Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = null)
                                         )

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+ system splash icon for Orbital (Obsidian Titanium planet + tight platinum-prism orbital blade).
-     Complete and recognizable from frame 1 for instant warm starts, then hands off seamlessly on cold launch
-     to the 120fps Compose OrbitalBootOverlay on the exact same #06080D AMOLED surface. -->
+<!-- Pure native Android 12+ hardware-rendered animated splash icon for Orbital.
+     Starts at 0ms the instant the launcher icon is tapped (no blank screen, no frozen dot,
+     no duplicate Compose overlay). Obsidian Titanium sphere blooms, tight platinum-prism
+     blade settles from -30 deg to -22 deg with sweeping specular ridge, and the 4-point
+     optical star flashes dead-centered on the diamond-titanium satellite pearl. -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
 
@@ -12,11 +14,17 @@
             android:viewportWidth="108"
             android:viewportHeight="108">
 
-            <group android:name="orbital_hover">
-                <!-- Lunar backlight -->
+            <group
+                android:name="orbital_root"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.84"
+                android:scaleY="0.84">
+
+                <!-- Soft lunar backlight -->
                 <path
                     android:name="aura_path"
-                    android:fillAlpha="0.3"
+                    android:fillAlpha="0.0"
                     android:pathData="M16,50a34,34 0,1 0,68 0a34,34 0,1 0,-68 0Z">
                     <aapt:attr name="android:fillColor">
                         <gradient
@@ -24,12 +32,12 @@
                             android:centerX="45"
                             android:centerY="44"
                             android:gradientRadius="34"
-                            android:startColor="#38AFDCFF"
+                            android:startColor="#42AFDCFF"
                             android:endColor="#0006080D" />
                     </aapt:attr>
                 </path>
 
-                <!-- Back orbital arc -->
+                <!-- Back half of tight brushed-titanium orbital ring -->
                 <group
                     android:name="ring_tilt_back"
                     android:pivotX="54"
@@ -37,7 +45,7 @@
                     android:rotation="-30">
                     <path
                         android:name="back_arc"
-                        android:strokeAlpha="0.4"
+                        android:strokeAlpha="0.0"
                         android:pathData="M23.8,54 A30.2,9.2 0,0 1,84.2 54"
                         android:strokeWidth="1.6"
                         android:strokeLineCap="round">
@@ -56,7 +64,7 @@
                     </path>
                 </group>
 
-                <!-- Obsidian-Ceramic Planet Sphere -->
+                <!-- Obsidian-Ceramic Titanium Planet Sphere (strictly circular R=21) -->
                 <path android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z">
                     <aapt:attr name="android:fillColor">
                         <gradient
@@ -82,9 +90,10 @@
                                 android:endColor="#000A0C12" />
                         </aapt:attr>
                     </path>
+                    <!-- Smooth tapered lunar horizon crescent -->
                     <path
                         android:name="lunar_rim"
-                        android:fillAlpha="0.35"
+                        android:fillAlpha="0.2"
                         android:pathData="M34.5,61.6 A20.85,20.85 0,0 1,64.8 36.1 A19.4,19.4 0,0 0,34.5 61.6Z">
                         <aapt:attr name="android:fillColor">
                             <gradient
@@ -100,14 +109,27 @@
                             </gradient>
                         </aapt:attr>
                     </path>
+                    <!-- Cast shadow beneath front orbital blade -->
+                    <group
+                        android:name="ring_tilt_shadow"
+                        android:pivotX="54"
+                        android:pivotY="54"
+                        android:rotation="-30">
+                        <path
+                            android:pathData="M84.2,55.8 A30.2,9.2 0,0 1,23.8 55.8"
+                            android:strokeColor="#D9020408"
+                            android:strokeWidth="5.2"
+                            android:strokeLineCap="round" />
+                    </group>
                 </group>
 
+                <!-- Precision hairline outer sphere bezel -->
                 <path
                     android:pathData="M33,54a21,21 0,1 0,42 0a21,21 0,1 0,-42 0Z"
                     android:strokeColor="#26C8DAF2"
                     android:strokeWidth="0.6" />
 
-                <!-- Front Platinum-Prism Blade + Flowing Shimmer + Diamond Satellite Glint -->
+                <!-- Front Sculpted Platinum-Prism Blade + Flowing Shimmer -->
                 <group
                     android:name="ring_tilt_front"
                     android:pivotX="54"
@@ -137,44 +159,79 @@
                         </group>
                     </group>
 
+                    <!-- Sweeping diamond specular ridge -->
                     <path
                         android:name="blade_ridge"
                         android:pathData="M24.8,54.2 A30.2,8.6 0,0 0,83.2 54.2"
                         android:strokeColor="#EBFFFFFF"
                         android:strokeWidth="0.9"
                         android:strokeLineCap="round"
-                        android:trimPathEnd="0.25" />
+                        android:trimPathEnd="0.0" />
 
-                    <!-- Diamond Satellite + Optical Glint -->
+                    <!-- Satellite halo + 4-point optical star + precision sphere all locked to (83.18, 51.63) -->
                     <group
-                        android:name="sat_glint_group"
+                        android:name="sat_node"
                         android:pivotX="83.18"
                         android:pivotY="51.63"
-                        android:rotation="22"
-                        android:scaleX="0.4"
-                        android:scaleY="0.4">
-                        <path
-                            android:name="sat_glint_path"
-                            android:fillAlpha="0.2"
-                            android:pathData="M71.5,51.63 Q83.18,50.75 94.86,51.63 Q83.18,52.51 71.5,51.63Z M83.18,43.8 Q83.95,51.63 83.18,59.46 Q82.41,51.63 83.18,43.8Z"
-                            android:fillColor="#FFFFFFFF" />
-                    </group>
+                        android:scaleX="0.0"
+                        android:scaleY="0.0">
 
-                    <path android:pathData="M80.33,51.63a2.85,2.85 0,1 0,5.7 0a2.85,2.85 0,1 0,-5.7 0Z">
-                        <aapt:attr name="android:fillColor">
-                            <gradient
-                                android:type="radial"
-                                android:centerX="82.3"
-                                android:centerY="50.7"
-                                android:gradientRadius="3.3"
-                                android:startColor="#FFFFFFFF"
-                                android:endColor="#FF8DB6DE" />
-                        </aapt:attr>
-                    </path>
+                        <path android:pathData="M76.38,51.63a6.8,6.8 0,1 0,13.6 0a6.8,6.8 0,1 0,-13.6 0Z">
+                            <aapt:attr name="android:fillColor">
+                                <gradient
+                                    android:type="radial"
+                                    android:centerX="83.18"
+                                    android:centerY="51.63"
+                                    android:gradientRadius="6.8"
+                                    android:startColor="#94D2EEFF"
+                                    android:endColor="#0094C5FF" />
+                            </aapt:attr>
+                        </path>
+
+                        <!-- 4-point optical starlight glint dead-centered on (83.18, 51.63), horizon-level at final -22 deg -->
+                        <group
+                            android:name="sat_glint_group"
+                            android:pivotX="83.18"
+                            android:pivotY="51.63"
+                            android:rotation="22"
+                            android:scaleX="0.2"
+                            android:scaleY="0.2">
+                            <path
+                                android:name="sat_glint_path"
+                                android:fillAlpha="0.0"
+                                android:pathData="M72.5,51.63 Q83.18,50.82 93.86,51.63 Q83.18,52.44 72.5,51.63Z M83.18,44.6 Q83.92,51.63 83.18,58.66 Q82.44,51.63 83.18,44.6Z"
+                                android:fillColor="#FFFFFFFF" />
+                        </group>
+
+                        <!-- Diamond-titanium satellite dot centered identically at (83.18, 51.63) -->
+                        <path android:pathData="M80.33,51.63a2.85,2.85 0,1 0,5.7 0a2.85,2.85 0,1 0,-5.7 0Z">
+                            <aapt:attr name="android:fillColor">
+                                <gradient
+                                    android:type="radial"
+                                    android:centerX="82.3"
+                                    android:centerY="50.7"
+                                    android:gradientRadius="3.3"
+                                    android:startColor="#FFFFFFFF"
+                                    android:endColor="#FF8DB6DE" />
+                            </aapt:attr>
+                        </path>
+                    </group>
                 </group>
             </group>
         </vector>
     </aapt:attr>
+
+    <!-- Smooth planet emergence from 0ms -->
+    <target android:name="orbital_root">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="520"
+                android:interpolator="@interpolator/splash_soft">
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0.84" android:valueTo="1.0" android:valueType="floatType" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0.84" android:valueTo="1.0" android:valueType="floatType" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
 
     <target android:name="ring_tilt_back">
         <aapt:attr name="android:animation">
@@ -183,7 +240,19 @@
                 android:valueFrom="-30"
                 android:valueTo="-22"
                 android:valueType="floatType"
-                android:duration="460"
+                android:duration="520"
+                android:interpolator="@interpolator/splash_soft" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="ring_tilt_shadow">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="rotation"
+                android:valueFrom="-30"
+                android:valueTo="-22"
+                android:valueType="floatType"
+                android:duration="520"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
@@ -195,7 +264,7 @@
                 android:valueFrom="-30"
                 android:valueTo="-22"
                 android:valueType="floatType"
-                android:duration="460"
+                android:duration="520"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
@@ -204,10 +273,11 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="trimPathEnd"
-                android:valueFrom="0.25"
-                android:valueTo="1"
+                android:valueFrom="0.0"
+                android:valueTo="1.0"
                 android:valueType="floatType"
-                android:duration="440"
+                android:duration="460"
+                android:startOffset="80"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
@@ -216,10 +286,10 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="fillAlpha"
-                android:valueFrom="0.35"
-                android:valueTo="1"
+                android:valueFrom="0.2"
+                android:valueTo="1.0"
                 android:valueType="floatType"
-                android:duration="420"
+                android:duration="440"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
@@ -228,8 +298,8 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="strokeAlpha"
-                android:valueFrom="0.4"
-                android:valueTo="1"
+                android:valueFrom="0.0"
+                android:valueTo="1.0"
                 android:valueType="floatType"
                 android:duration="420"
                 android:interpolator="@interpolator/splash_soft" />
@@ -240,29 +310,43 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="fillAlpha"
-                android:valueFrom="0.3"
-                android:valueTo="1"
+                android:valueFrom="0.0"
+                android:valueTo="1.0"
                 android:valueType="floatType"
-                android:duration="400"
+                android:duration="440"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
 
+    <!-- Satellite dot blooms right as the specular ridge arrives -->
+    <target android:name="sat_node">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:startOffset="240"
+                android:interpolator="@interpolator/splash_soft">
+                <propertyValuesHolder android:propertyName="scaleX" android:valueFrom="0.0" android:valueTo="1.0" android:valueType="floatType" />
+                <propertyValuesHolder android:propertyName="scaleY" android:valueFrom="0.0" android:valueTo="1.0" android:valueType="floatType" />
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+
+    <!-- Compact optical star flash dead-centered on the satellite pearl -->
     <target android:name="sat_glint_group">
         <aapt:attr name="android:animation">
             <objectAnimator
-                android:duration="520"
-                android:startOffset="160"
+                android:duration="460"
+                android:startOffset="320"
                 android:interpolator="@android:interpolator/linear">
                 <propertyValuesHolder android:propertyName="scaleX" android:valueType="floatType">
-                    <keyframe android:fraction="0" android:value="0.4" />
-                    <keyframe android:fraction="0.55" android:value="1.25" android:interpolator="@interpolator/splash_soft" />
-                    <keyframe android:fraction="1" android:value="0.85" android:interpolator="@interpolator/splash_ease" />
+                    <keyframe android:fraction="0" android:value="0.2" />
+                    <keyframe android:fraction="0.52" android:value="1.18" android:interpolator="@interpolator/splash_soft" />
+                    <keyframe android:fraction="1" android:value="0.88" android:interpolator="@interpolator/splash_ease" />
                 </propertyValuesHolder>
                 <propertyValuesHolder android:propertyName="scaleY" android:valueType="floatType">
-                    <keyframe android:fraction="0" android:value="0.4" />
-                    <keyframe android:fraction="0.55" android:value="1.25" android:interpolator="@interpolator/splash_soft" />
-                    <keyframe android:fraction="1" android:value="0.85" android:interpolator="@interpolator/splash_ease" />
+                    <keyframe android:fraction="0" android:value="0.2" />
+                    <keyframe android:fraction="0.52" android:value="1.18" android:interpolator="@interpolator/splash_soft" />
+                    <keyframe android:fraction="1" android:value="0.88" android:interpolator="@interpolator/splash_ease" />
                 </propertyValuesHolder>
             </objectAnimator>
         </aapt:attr>
@@ -272,11 +356,11 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="fillAlpha"
-                android:valueFrom="0.2"
+                android:valueFrom="0.0"
                 android:valueTo="0.95"
                 android:valueType="floatType"
-                android:duration="380"
-                android:startOffset="160"
+                android:duration="340"
+                android:startOffset="320"
                 android:interpolator="@interpolator/splash_soft" />
         </aapt:attr>
     </target>
@@ -288,25 +372,10 @@
                 android:valueFrom="0"
                 android:valueTo="60"
                 android:valueType="floatType"
-                android:duration="1300"
+                android:duration="1100"
                 android:repeatCount="infinite"
                 android:repeatMode="restart"
                 android:interpolator="@android:interpolator/linear" />
-        </aapt:attr>
-    </target>
-
-    <target android:name="orbital_hover">
-        <aapt:attr name="android:animation">
-            <objectAnimator
-                android:propertyName="translateY"
-                android:valueFrom="0"
-                android:valueTo="-1.2"
-                android:valueType="floatType"
-                android:duration="1400"
-                android:startOffset="500"
-                android:repeatCount="infinite"
-                android:repeatMode="reverse"
-                android:interpolator="@interpolator/splash_ease" />
         </aapt:attr>
     </target>
 </animated-vector>

@@ -222,7 +222,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+            splashScreen.setOnExitAnimationListener { splashView ->
+                // Let the native 0ms Orbital splash animation finish cleanly, then dissolve smoothly into the app
+                val remaining = (splashView.iconAnimationDuration?.toMillis() ?: 800L) -
+                    (java.time.Instant.now().toEpochMilli() - (splashView.iconAnimationStart?.toEpochMilli() ?: 0L))
+                val holdMs = remaining.coerceIn(0L, 650L)
+                splashView.animate()
+                    .alpha(0f)
+                    .scaleX(1.04f)
+                    .scaleY(1.04f)
+                    .setStartDelay(holdMs)
+                    .setDuration(220L)
+                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                    .withEndAction { splashView.remove() }
+                    .start()
+            }
         }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -1351,7 +1365,6 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     ai.antigem.ui.vscreen.VScreenOverlay()
-                    ai.antigem.ui.components.OrbitalBootOverlay()
                 }
             }
             }

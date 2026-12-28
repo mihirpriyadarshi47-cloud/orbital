@@ -981,34 +981,12 @@ fun AssistantMessageFooter(
     }
 }
 
-private val WAITING_PHRASES get() = listOf(
-    L.components.messageBubble.consultingAgy,
-    L.components.messageBubble.cookingResponse,
-    L.components.messageBubble.craftingAnswer,
-    L.components.messageBubble.gatheringContext,
-    L.components.messageBubble.workingOnIt,
-    L.components.messageBubble.synthesizing,
-    L.components.messageBubble.connectingDots,
-    L.components.messageBubble.analyzingRequest,
-    L.components.messageBubble.formulatingResponse
-)
-
 @Composable
 fun ModelTypingIndicator(
     modelId: String,
     modifier: Modifier = Modifier
 ) {
-    var phraseIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        phraseIndex = (0 until WAITING_PHRASES.size).random()
-        while (true) {
-            delay(3500L)
-            phraseIndex = (phraseIndex + 1) % WAITING_PHRASES.size
-        }
-    }
-
-    val phrase = WAITING_PHRASES.getOrElse(phraseIndex) { WAITING_PHRASES[0] }
+    val phrase = L.common.thinking
 
     Surface(
         modifier = modifier,

@@ -1550,7 +1550,10 @@ class AgyChatBackend(
         resetEngineNow(newConv.id)
         ai.antigem.ui.components.ToolCallExpansionCache.setChat(newConv.id)
         ai.antigem.ui.components.CodeBlockExpansionCache.setChat(newConv.id)
-        _messages.value = emptyList()
+        synchronized(engineLock) {
+            shownMessagesVersion = messagesVersion.incrementAndGet()
+            _messages.value = emptyList()
+        }
         _isLoadingConversation.value = false
         _conversationError.value = null
     }
@@ -1587,7 +1590,10 @@ class AgyChatBackend(
         currentTrajectoryId = ""
         _isStreaming.value = false
         _bridgeStatusMessage.value = null
-        _messages.value = emptyList()
+        synchronized(engineLock) {
+            shownMessagesVersion = messagesVersion.incrementAndGet()
+            _messages.value = emptyList()
+        }
         _isLoadingConversation.value = true
         clearOptimisticSend()
         _queuedMessages.value = emptyList()
@@ -1713,7 +1719,9 @@ class AgyChatBackend(
             engineLock.withLock {
                 if (!currentRead()) return@launch
                 if (rewound) trajectoryEngine.allowRewind()
-                if (trajectoryEngine.conversationId != conversationId || _messages.value.isEmpty()) {
+                if (trajectoryEngine.conversationId != conversationId ||
+                    (_messages.value.isEmpty() && !trajectoryEngine.hasLiveTranscript())
+                ) {
                     trajectoryEngine.reset(conversationId, force = openingSavedChat && !hasPendingSend(conversationId))
                 }
             }
@@ -1827,6 +1835,18 @@ class AgyChatBackend(
                                 continue
                             }
                             val run = _streamRun.value?.takeIf { it.conversationId == conversationId } ?: continue
+                            val isCloudChat = _currentConversation.value?.takeIf { it.id == conversationId }?.isCloud == true
+                            // Cloud gRPC streams can silently stall on mobile/worker handoffs while summaries
+                            // omit step_count and still say isRunning=true. Refresh after 35s of silence while running.
+                            if (isCloudChat && run.loopRunning && !trajectoryEngine.isWaitingInteraction &&
+                                store.attachmentProgress.value.isEmpty() && now - frameAt >= 35_000L &&
+                                lastFrame.get() == frameAt
+                            ) {
+                                Log.w("CHAT_OPEN_DEBUG", "Refreshing silent cloud AGY chat $conversationId after ${now - frameAt}ms")
+                                stale = true
+                                collector.cancel()
+                                break
+                            }
                             val summary = _conversations.value.find { it.id == conversationId }
                                 ?.takeIf { if (it.isCloud) cloudSyncHealthy else summariesLive }
                             val steps = trajectoryEngine.receivedStepsLength
@@ -1948,7 +1968,8 @@ class AgyChatBackend(
                     }
                 }
             }
-            trajectoryEngine.ingestAgentStateUpdate(update, initialPage = historyChunk)
+            val applied = trajectoryEngine.ingestAgentStateUpdate(update, initialPage = historyChunk)
+            if (!applied) return@withLock null
             if (historyChunk) ai.antigem.ui.chat.ChatPerf.mark("history applied", "", conversationId)
             ai.antigem.ui.chat.ChatPerf.emit { trajectoryEngine.toChatMessages(conversationId) } to messagesVersion.incrementAndGet()
         } ?: return
@@ -2047,11 +2068,22 @@ class AgyChatBackend(
             clearOptimisticSend()
             return@withContext
         }
+        val baselineSteps = maxOf(trajectoryEngine.totalStepsLength, trajectoryEngine.receivedStepsLength)
         optimisticTimeoutJob?.cancel()
         optimisticTimeoutJob = backendScope.launch {
             delay(10_000)
             if (_optimisticSend.value?.tag != tag || !isSelectedChat(id)) return@launch
-            refreshOpenRead(id, "accepted prompt missing from stream", silent = true)
+            if (trajectoryEngine.hasSeenClientTag(tag)) {
+                withContext(Dispatchers.Main) { clearOptimisticSend() }
+                return@launch
+            }
+            // On cloud chats the server can begin streaming without echoing the client_msg tag.
+            // Only force a stream refresh if the stream has made zero progress since dispatch.
+            val streamProgressed = trajectoryEngine.conversationId == id &&
+                (trajectoryEngine.isRunning || trajectoryEngine.totalStepsLength > baselineSteps)
+            if (!streamProgressed) {
+                refreshOpenRead(id, "accepted prompt missing from stream", silent = true)
+            }
             delay(20_000)
             if (_optimisticSend.value?.tag == tag && isSelectedChat(id)) {
                 optimisticTimeoutJob = null
@@ -3042,8 +3074,10 @@ class AgyChatBackend(
                 // Stop wins, no prompt RPC or subsequent retry can run.
                 if (write != null) engineLock.withLock {
                     if (trajectoryEngine.conversationId == conv.id && isSelectedChat(conv.id)) {
+                        val engineSteps = maxOf(trajectoryEngine.totalStepsLength, trajectoryEngine.receivedStepsLength)
                         val tail = when {
                             !isKnownOnDaemon -> 0
+                            engineSteps > 0 -> maxOf(conv.stepCount, engineSteps)
                             _isLoadingConversation.value -> null
                             else -> conv.stepCount
                         }
